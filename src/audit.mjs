@@ -654,6 +654,7 @@ const CHECKS = [
   ["static_segment", `no stretch of >= ${STATIC_MAX} s without change`],
   ["console_error", "no page errors"],
   ["clearance", `visible actor groups on the stage keep >= ${CLEAR_MIN} px apart on settled frames (data-bind pairs, and arrows sharing a node, exempt)`],
+  ["audio_clipping / audio_silent_line / audio_duration", "narrated films only: no full-scale samples (peak <= -1 dBFS), no silent line, soundtrack within 0.1 s of the film"],
   ["collision", `no visible actor group (opacity > ${VISIBLE_MIN}) passes through another, motion sampled every ${MOTION_STEP} s; emerge exempt only against its data-from source until it first clears it`],
 ];
 

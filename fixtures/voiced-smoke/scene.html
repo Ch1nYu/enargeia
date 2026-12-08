@@ -1,0 +1,26 @@
+<!-- Voiced smoke: the smoke fixture's layout, timed by the narration.
+     Every time is a reference into timing.json (enargeia align):
+       @cue          the first syllable of 「…」 marked in narration.json
+       chapter:cN    chapter start (HUD + chime)
+       line:sX.Y     when that line's voice starts
+     Edit narration.json, rerun tts → align → mix → build, and the motion
+     follows the new voice. -->
+
+<!-- Chapter 1: the dots rise in as the voice says 「七顆紅、三顆藍」. -->
+<en-unit-grid id="marks" style="left: 252px; top: 245px;"
+  cols="10" cell="96" gap="24" shape="dot" in="rise" at="@dots" stagger="0.08"
+  groups='[{"n":7,"cls":"sem-a","label":"紅"},{"n":3,"cls":"sem-b","label":"藍"}]' legend-out="chapter:c2"
+  data-track='[{"at": "chapter:c2", "dur": 0.6, "to": {"y": -110, "scale": 0.8, "opacity": 0.7}}]'
+  data-out="chapter:c3" data-out-dur="0.3"></en-unit-grid>
+
+<!-- Chapter 2: the formula grows out of the dots on 「Gini 不純度」.
+     Chapter 3: the dots leave, the formula rises, the substitution wipes in
+     on 「零點七的平方」, the result on 「一減去零點五八」 and the highlight
+     lands on 「零點四二」. -->
+<en-derivation id="hero" class="hero center" style="top: 70px;"
+  data-in="emerge" data-from="#marks" data-at="@gini-formula" data-dur="0.7" step="0.7"
+  data-track='[{"at": 0, "dur": 0, "to": {"y": 231}}, {"at": "chapter:c3+0.2", "dur": 0.6, "to": {"y": 0}}]'>
+  <en-line in="none">\mathrm{Gini} &= 1 - \sum_{i} p_i^{2}</en-line>
+  <en-line at="@substitute">&= 1 - \left(\sema{0.7}^{2} + \semb{0.3}^{2}\right)</en-line>
+  <en-line at="@minus" hl-at="@gini-value">&= 1 - 0.58 = \hl{0.42}</en-line>
+</en-derivation>

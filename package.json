@@ -29,7 +29,12 @@
     "build:primitives": "node bin/enargeia.mjs build fixtures/primitives --theme all",
     "check:primitives": "node bin/enargeia.mjs check fixtures/primitives --theme all",
     "audit:primitives": "node bin/enargeia.mjs audit fixtures/primitives --theme all",
-    "shots:primitives": "node bin/enargeia.mjs shots fixtures/primitives --theme all"
+    "shots:primitives": "node bin/enargeia.mjs shots fixtures/primitives --theme all",
+    "voiced:dry-run": "node bin/enargeia.mjs tts fixtures/voiced-smoke --dry-run",
+    "voiced:audio": "node bin/enargeia.mjs tts fixtures/voiced-smoke && node bin/enargeia.mjs align fixtures/voiced-smoke && node bin/enargeia.mjs mix fixtures/voiced-smoke",
+    "check:voiced": "node bin/enargeia.mjs check fixtures/voiced-smoke --theme all --strict",
+    "audit:voiced": "node bin/enargeia.mjs audit fixtures/voiced-smoke --theme all",
+    "render:voiced": "node bin/enargeia.mjs render fixtures/voiced-smoke --theme paper --quality draft"
   },
   "dependencies": {
     "hyperframes": "0.10.23",

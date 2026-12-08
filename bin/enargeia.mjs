@@ -29,11 +29,30 @@ Commands:
   render <projectDir> [--theme ...] Build, then render MP4 with HyperFrames
       -o, --output <file.mp4>      Output file (default: <projectDir>/renders/<theme>.mp4)
       --quality draft|looks|delivery
+
+Narration (narration.json -> audio/, timing.json, captions.json):
+  tts <projectDir>                 Synthesise lines into audio/cache/<sha256>.wav (cached per
+                                   engine+voice+rate+text) and write audio/manifest.json
+      --engine fake|sapi|edge|kokoro|gemini   (default: narration.json tts.engine)
+      --voice <name|auto>  --rate <-10..10>
+      --dry-run                    Print new vs cached lines, characters and estimated cost
+      --yes                        Approve a PAID engine (gemini); refused without it
+  align <projectDir>               timing.json (line/chapter/cue seconds), captions.json
+                                   (<= 15 CJK chars / 8 words), audio/align-report.json
+      --aligner auto|boundary|rms|ratio|whisper  (default auto: engine word boundaries,
+                                   else 20 ms RMS pause mapping, else ratio = fallback)
+      --pronunciation              With --aligner whisper: audio/pronunciation-report.json
+  mix <projectDir>                 audio/master.wav + master.m4a: voice + chapter chimes +
+                                   ducked bed + micro-foley; peak / silence / length gate
+      --bgm ambient|<file>|none  --no-chime  --duck-db <dB>  --duck-mode envelope|sidechain
+  build/check/audit/render use timing.json, captions.json and audio/master.m4a when present
+      --audio auto|embed|external|none   Player soundtrack (default auto = embed)
+
   --help, -h                       Show this help
   --version, -v                    Print the version
 
 Player keys (open dist/<theme>/index.html in a browser):
-  Space play/pause · ←/→ ±1 s (Shift ±5 s) · , / . ±1 frame · [ / ] chapter · 1-9 chapter · Home/End
+  Space play/pause · ←/→ ±1 s (Shift ±5 s) · , / . ±1 frame · [ / ] chapter · 1-9 chapter · Home/End · M mute
 `;
 
 const { values, positionals } = parseArgs({
@@ -50,6 +69,19 @@ const { values, positionals } = parseArgs({
     strict: { type: "boolean" },
     output: { type: "string", short: "o" },
     quality: { type: "string", default: "looks" },
+    engine: { type: "string" },
+    voice: { type: "string" },
+    rate: { type: "string" },
+    "dry-run": { type: "boolean" },
+    yes: { type: "boolean" },
+    aligner: { type: "string", default: "auto" },
+    pronunciation: { type: "boolean" },
+    "whisper-model": { type: "string", default: "small" },
+    bgm: { type: "string" },
+    "no-chime": { type: "boolean" },
+    "duck-db": { type: "string" },
+    "duck-mode": { type: "string" },
+    audio: { type: "string" },
   },
 });
 
@@ -67,11 +99,17 @@ function themesFor(opt) {
 }
 
 function doBuild(theme, outOverride) {
-  const r = build({ projectDir: target, theme, outDir: outOverride, fonts: values.fonts });
+  const r = build({ projectDir: target, theme, outDir: outOverride, fonts: values.fonts, audio: values.audio });
   console.log(`built ${r.theme}: ${r.outFile} (${(r.bytes / 1024).toFixed(1)} KiB, fonts: ${r.fonts.mode})`);
   console.log(`  · HyperFrames composition: ${r.compositionDir}`);
+  if (r.audio) console.log(`  · soundtrack: ${r.audio.mode} (${(r.audio.bytes / 1024).toFixed(1)} KiB AAC, ${r.audio.duration} s; film ${r.scene.duration} s)`);
   for (const n of r.fonts.notes) console.log(`  · ${n}`);
+  for (const w of r.warnings) console.log(`  ! ${w}`);
   return r;
+}
+
+function printQuality(q) {
+  for (const f of q.findings) console.log(`  ${f.severity.padEnd(7)} ${f.code.padEnd(20)} ${f.message}`);
 }
 
 async function main() {
@@ -91,6 +129,51 @@ async function main() {
         console.log(r.ok ? "\nRequired checks passed." : "\nSome required checks failed.");
       }
       process.exitCode = r.ok ? 0 : 1;
+      return;
+    }
+    case "tts": {
+      if (!target) fail("tts needs <projectDir>", 2);
+      const { runTts, formatPlan, PaidGateError } = await import("../src/tts.mjs");
+      const rate = values.rate != null ? Number(values.rate) : undefined;
+      try {
+        const r = await runTts(target, { engine: values.engine, voice: values.voice, rate, dryRun: values["dry-run"], yes: values.yes, log: (m) => console.log(m) });
+        console.log(formatPlan(r.plan));
+        if (r.dryRun) console.log("dry run: nothing synthesised");
+        else console.log(`synthesised ${r.synthesized} line(s), ${r.plan.rows.length - r.synthesized} from cache -> ${path.join(target, "audio", "manifest.json")}`);
+      } catch (err) {
+        if (err instanceof PaidGateError) fail(err.message, 3);
+        throw err;
+      }
+      return;
+    }
+    case "align": {
+      if (!target) fail("align needs <projectDir>", 2);
+      const { alignProject } = await import("../src/align.mjs");
+      const r = alignProject(target, { aligner: values.aligner, pronunciation: values.pronunciation, whisperModel: values["whisper-model"] });
+      const m = Object.entries(r.report.methods).map(([k, v]) => `${k} ${v}`).join(", ");
+      console.log(`aligned ${r.timing.lines.length} lines (${m}; fallback ${r.report.fallbackCount}) · ${r.captions.length} captions · ${Object.keys(r.timing.cues).length} cues · ${r.timing.duration} s`);
+      for (const [name, c] of Object.entries(r.timing.cues)) console.log(`  @${name.padEnd(18)} ${c.t.toFixed(3)} s  ${c.text}`);
+      for (const l of r.report.lines) for (const n of l.notes) console.log(`  ! ${l.id}: ${n}`);
+      if (r.pronunciation.length) console.log(`  pronunciation: ${r.pronunciation.filter((p) => p.suspect).length} suspect line(s) -> audio/pronunciation-report.json`);
+      return;
+    }
+    case "mix": {
+      if (!target) fail("mix needs <projectDir>", 2);
+      const { mixProject } = await import("../src/mix.mjs");
+      const overrides = {};
+      if (values.bgm != null) overrides.bgm = values.bgm === "none" ? false : values.bgm;
+      if (values["no-chime"]) overrides.chime = false;
+      if (values["duck-db"] != null) overrides.duckDb = Number(values["duck-db"]);
+      if (values["duck-mode"] != null) {
+        if (!["envelope", "sidechain"].includes(values["duck-mode"])) fail("--duck-mode must be envelope|sidechain", 2);
+        overrides.duckMode = values["duck-mode"];
+      }
+      const r = mixProject(target, { overrides });
+      const b = r.report.bed;
+      console.log(`mixed ${r.report.duration} s -> ${r.master} + ${path.basename(r.m4a)}`);
+      console.log(`  chimes at ${r.report.chimes.join(", ") || "—"} s · foley ${r.report.settings.foley.length} · bed ${b ? `${b.source}, duck ${b.mode} ${b.measured?.depthDb ?? "?"} dB` : "off"}`);
+      printQuality(r.report.quality);
+      process.exitCode = r.report.quality.ok ? 0 : 1;
       return;
     }
     case "build": {
@@ -135,6 +218,14 @@ async function main() {
         for (const t of themesFor(values.theme)) {
           const r = doBuild(t, values.out);
           const res = await auditFilm({ built: r, browser });
+          if (r.audio) {
+            const { audioQuality } = await import("../src/mix.mjs");
+            const q = audioQuality(target, { sceneDuration: r.scene.duration });
+            for (const f of q.findings) {
+              res.findings.push({ ...f, t: null, subject: f.message, times: [] });
+              res.counts[f.severity]++;
+            }
+          }
           results.push(res);
           const c = res.counts;
           console.log(`audit ${r.theme}: ${c.error ? "FAIL" : "PASS"} (${c.error} error, ${c.warning} warning, ${res.samples.length} samples)`);

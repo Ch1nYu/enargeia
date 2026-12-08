@@ -12,7 +12,7 @@ const run = (...args) =>
 test("--help lists every command", () => {
   const r = run("--help");
   assert.equal(r.status, 0, r.stderr);
-  for (const word of ["doctor", "build <projectDir>", "--theme paper|obsidian", "check", "audit <projectDir>", "shots <projectDir>", "3x4", "render"]) {
+  for (const word of ["doctor", "build <projectDir>", "--theme paper|obsidian", "check", "audit <projectDir>", "shots <projectDir>", "3x4", "render", "tts <projectDir>", "--dry-run", "--yes", "align <projectDir>", "--aligner", "mix <projectDir>", "--audio"]) {
     assert.ok(r.stdout.includes(word), `help mentions ${word}`);
   }
 });
@@ -35,9 +35,11 @@ test("doctor --json reports node, ffmpeg, hyperframes and chrome", () => {
   const r = run("doctor", "--json", "--no-probe");
   const report = JSON.parse(r.stdout);
   const byName = Object.fromEntries(report.checks.map((c) => [c.name, c]));
-  for (const name of ["node", "python", "ffmpeg", "ffprobe", "hyperframes", "hf-cache", "chrome"]) {
+  for (const name of ["node", "python", "ffmpeg", "ffprobe", "hyperframes", "hf-cache", "chrome", "tts:sapi", "tts:edge", "tts:kokoro", "tts:gemini", "tts:fake", "align:faster-whisper", "align:rms"]) {
     assert.ok(byName[name], `doctor checks ${name}`);
   }
+  if (process.platform === "win32") assert.equal(byName["tts:sapi"].status, "ok", byName["tts:sapi"].detail);
+  assert.ok(!/AIza|sk-/.test(r.stdout), "doctor never prints credentials");
   assert.equal(byName.node.status, "ok");
   assert.equal(byName.hyperframes.status, "ok");
   assert.match(byName.hyperframes.detail, /v0\.10\./);

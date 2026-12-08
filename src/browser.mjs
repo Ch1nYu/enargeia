@@ -10,7 +10,8 @@ export async function launchChrome() {
   const { default: puppeteer } = await import("puppeteer-core");
   const { path: executablePath, note } = await ensureChrome();
   if (!executablePath) throw new Error(`Chrome not found (${note || "run: node bin/enargeia.mjs doctor"})`);
-  const args = ["--hide-scrollbars", "--force-device-scale-factor=1", "--font-render-hinting=none"];
+  // Autoplay without a gesture lets tests drive the player's <audio> clock.
+  const args = ["--hide-scrollbars", "--force-device-scale-factor=1", "--font-render-hinting=none", "--autoplay-policy=no-user-gesture-required"];
   // Some sandboxed agent shells cannot start Chrome's own sandbox; honour the
   // same switch HyperFrames uses (see docs/PHASE0-SMOKE.md).
   if (process.env.HYPERFRAMES_CHROME_SANDBOX === "0") args.push("--no-sandbox");
@@ -38,6 +39,8 @@ export function serializeState() {
   const root = document.querySelector(".en-root");
   const parts = [];
   for (const el of root.querySelectorAll("*")) {
+    // The HyperFrames soundtrack <audio> lives only in the composition.
+    if (el.tagName === "AUDIO") continue;
     const style = el.getAttribute("style") || "";
     const cls = el.getAttribute("class") || "";
     const geo = el.tagName === "rect" ? `${el.getAttribute("y")}/${el.getAttribute("height")}` : "";

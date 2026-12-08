@@ -104,6 +104,23 @@ export async function doctor({ probe = true } = {}) {
     } else add("chrome", "fail", `${chrome} (cannot start)`, "run `npx hyperframes browser ensure --force`");
   }
 
+  // Narration (Phase 2): TTS engines and aligners. All optional except a
+  // working local path (fake is always there; sapi on Windows).
+  const { engines, pyModule } = await import("./tts.mjs");
+  for (const name of ["sapi", "edge", "kokoro", "gemini"]) {
+    let a;
+    try {
+      a = engines[name].available();
+    } catch (err) {
+      a = { ok: false, detail: err.message };
+    }
+    add(`tts:${name}`, a.ok ? "ok" : "warn", a.detail, a.ok ? null : a.hint, false);
+  }
+  add("tts:fake", "ok", "built in (deterministic test/layout voice)", null, false);
+  const fw = pyModule("faster_whisper");
+  add("align:faster-whisper", fw ? "ok" : "warn", fw ? "found (--aligner whisper, pronunciation check)" : "not installed (optional)", fw ? null : "optional: `uv pip install faster-whisper` for word timestamps + pronunciation diff", false);
+  add("align:rms", "ok", "built in (20 ms RMS pause alignment, always available)", null, false);
+
   const uvx = hasUvx();
   add("uvx", uvx ? "ok" : "warn", uvx ? "found (font subsetting)" : "not found", uvx ? null : "install uv for embedded fonts; builds fall back to local()", false);
   for (const f of FAMILIES) {

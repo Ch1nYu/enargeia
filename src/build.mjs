@@ -1,7 +1,8 @@
 // enargeia build: scene.json + scene.html + theme + runtime -> (1) one offline,
 // self-contained player index.html (film.js + shell.js) and (2) a lean
 // HyperFrames composition folder (film.js only; data-no-timeline + hf-seek).
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from "node:fs";
+import { loadTiming, resolveHtmlTimes, resolveSceneTimes } from "./timeref.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { fontFaces } from "./fonts.mjs";
@@ -104,17 +105,25 @@ export function filmText(scene, sceneHtml) {
  * @param {string} [o.outDir]    default <projectDir>/dist/<theme>
  * @param {string} [o.fonts]     auto | embed | local
  */
-export function build({ projectDir, theme, outDir, fonts = "auto" }) {
+export function build({ projectDir, theme, outDir, fonts = "auto", audio: audioOpt }) {
   const dir = path.resolve(projectDir);
   const scenePath = path.join(dir, "scene.json");
   const htmlPath = path.join(dir, "scene.html");
   if (!existsSync(scenePath)) throw new Error(`missing ${scenePath}`);
-  const raw = JSON.parse(read(scenePath).replace(/^﻿/, ""));
-  const themeName = theme ?? raw.theme ?? "paper";
+  const authored = JSON.parse(read(scenePath).replace(/^﻿/, ""));
+  const themeName = theme ?? authored.theme ?? "paper";
   if (!THEMES.includes(themeName)) throw new Error(`unknown theme "${themeName}" (use ${THEMES.join("|")})`);
   if (!["auto", "embed", "local"].includes(fonts)) throw new Error(`--fonts must be auto|embed|local`);
+  // Narrated projects: timing.json / captions.json drive cue times + captions.
+  const { timing, captions: timedCaptions } = loadTiming(dir);
+  const raw = resolveSceneTimes(authored, timing);
+  if (raw.captions == null && timedCaptions && authored.captions !== false) {
+    raw.captions = timedCaptions.map((c) => ({ start: c.start, end: c.end, text: c.text }));
+  }
+  if (raw.captions === false) delete raw.captions;
   const scene = normalizeScene(raw);
-  const sceneHtml = existsSync(htmlPath) ? read(htmlPath).replace(/^﻿/, "") : "";
+  const sceneHtml = resolveHtmlTimes(existsSync(htmlPath) ? read(htmlPath).replace(/^﻿/, "") : "", timing);
+  const audio = resolveAudio(dir, audioOpt ?? authored.audio ?? "auto", scene, timing);
   // Primitives first (they emit KaTeX themselves), then free <en-tex>.
   const stageHtml = expandTex(expandPrimitives(sceneHtml));
   const math = katexCss(stageHtml, { subset: fonts === "local" ? "never" : "auto" });
@@ -129,7 +138,12 @@ ${math.css}
 ${themeCss}
 ${rt("film.css")}`;
 
-  const head = (styles) => `<!doctype html>
+  if (audio) scene.audio = { duration: audio.duration, mode: audio.mode };
+  // HyperFrames mixes this <audio> into the MP4 (AAC); film.js ignores it.
+  const hfAudio = audio
+    ? `<audio id="en-soundtrack" class="clip" src="soundtrack.m4a" data-start="0" data-duration="${scene.duration}" data-track-index="1" data-volume="1"></audio>\n`
+    : "";
+  const head = (styles, rootExtra = "") => `<!doctype html>
 <html lang="${escapeHtml(scene.lang)}" data-theme="${themeName}">
 <head>
 <meta charset="UTF-8">
@@ -146,7 +160,7 @@ ${stageHtml.trim()}
 </main>
 <div class="en-footnote"></div>
 <div class="en-captions"><div class="en-caption"></div></div>
-</div>
+${rootExtra}</div>
 `;
   const dataTag = `<script type="application/json" id="en-data">${safeJson(scene)}</script>
 `;
@@ -159,11 +173,12 @@ ${filmCss}
 <style id="en-shell">
 ${rt("shell.css")}
 </style>`) +
+    (audio ? `<audio id="en-audio" preload="auto" src="${audio.playerSrc}"></audio>\n` : "") +
     `<nav class="en-chrome" aria-label="player">
 <button type="button" class="en-play">Play</button>
 <div class="en-scrub"><div class="track"></div><div class="fill"></div><div class="knob"></div></div>
 <span class="en-time"></span>
-<span class="en-hint">Space play · ←/→ 1s · ,/. frame · [ ] chapter</span>
+${audio ? `<button type="button" class="en-mute" aria-pressed="false">Mute</button>\n` : ""}<span class="en-hint">Space play · ←/→ 1s · ,/. frame · [ ] chapter${audio ? " · M mute" : ""}</span>
 </nav>
 ` +
     dataTag +
@@ -179,7 +194,7 @@ ${rt("shell.js")}
 
   // 2) HyperFrames composition: film only (no clock, no rAF, no chrome).
   const composition =
-    head(`<link rel="stylesheet" href="enargeia.css">`) +
+    head(`<link rel="stylesheet" href="enargeia.css">`, hfAudio) +
     dataTag +
     `<script src="film.js"></script>
 </body>
@@ -194,6 +209,11 @@ ${rt("shell.js")}
   writeFileSync(path.join(compositionDir, "index.html"), composition, "utf8");
   writeFileSync(path.join(compositionDir, "enargeia.css"), filmCss, "utf8");
   writeFileSync(path.join(compositionDir, "film.js"), rt("film.js"), "utf8");
+  const soundtrack = path.join(compositionDir, "soundtrack.m4a");
+  if (audio) {
+    copyFileSync(audio.file, soundtrack);
+    if (audio.mode === "external") copyFileSync(audio.file, path.join(out, "soundtrack.m4a"));
+  } else if (existsSync(soundtrack)) rmSync(soundtrack);
   return {
     outFile,
     outDir: out,
@@ -202,5 +222,35 @@ ${rt("shell.js")}
     bytes: Buffer.byteLength(player),
     fonts: { ...face, notes: [...face.notes, ...math.notes], katexBytes: math.bytes },
     scene,
+    projectDir: dir,
+    timing,
+    audio: audio ? { file: audio.file, mode: audio.mode, duration: audio.duration, bytes: audio.bytes } : null,
+    warnings: audio?.warnings ?? [],
   };
+}
+
+/**
+ * Soundtrack for the build: audio/master.m4a from `enargeia mix`.
+ * mode auto (embed when present) | embed (data URI in the player) |
+ * external (soundtrack.m4a next to index.html) | none.
+ */
+function resolveAudio(dir, mode, scene, timing) {
+  if (mode === false || mode === "none") return null;
+  if (!["auto", "embed", "external"].includes(mode)) throw new Error(`audio must be auto|embed|external|none (got "${mode}")`);
+  const file = path.join(dir, "audio", "master.m4a");
+  if (!existsSync(file)) {
+    if (mode !== "auto") throw new Error(`audio "${mode}" needs ${file}: run \`enargeia mix\` first`);
+    return null;
+  }
+  const warnings = [];
+  const reportFile = path.join(dir, "audio", "mix-report.json");
+  const report = existsSync(reportFile) ? JSON.parse(read(reportFile)) : null;
+  const duration = report?.duration ?? scene.duration;
+  if (Math.abs(duration - scene.duration) > 0.1) warnings.push(`soundtrack is ${duration} s but the film is ${scene.duration} s (> 0.1 s): rerun \`enargeia mix\` or use "duration": "auto"`);
+  const tfile = path.join(dir, "timing.json");
+  if (timing && existsSync(tfile) && statSync(tfile).mtimeMs > statSync(file).mtimeMs + 1) warnings.push("timing.json is newer than audio/master.m4a: rerun `enargeia mix`");
+  const bytes = statSync(file).size;
+  const m = mode === "auto" ? "embed" : mode;
+  const playerSrc = m === "embed" ? `data:audio/mp4;base64,${readFileSync(file).toString("base64")}` : "soundtrack.m4a";
+  return { file, mode: m, duration, bytes, playerSrc, warnings };
 }

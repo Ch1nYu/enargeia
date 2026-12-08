@@ -31,6 +31,12 @@ export function collectMotion() {
       for (const k of JSON.parse(el.getAttribute("data-num")).keys || []) push("num", k.at, k.dur ?? 0.6, el);
     } catch {}
   }
+  // Timed captions (narrated films) fade in over 0.2 s (film.js ramp): a
+  // caption mid-fade is a transition, not a settled frame.
+  try {
+    const data = JSON.parse(document.getElementById("en-data").textContent);
+    for (const c of data.captions || []) if (c.start > 0) out.push({ kind: "caption", start: c.start, end: c.start + 0.2, id: "en-caption" });
+  } catch {}
   return out;
 }
 
@@ -61,7 +67,7 @@ export function shotPlan(scene, motion, { perSheet = 12 } = {}) {
     t = r3(Math.min(scene.duration, Math.max(0, t)));
     if (!near(t)) picks.push({ t, label });
   };
-  const entries = motion.filter((m) => m.end > m.start).sort((a, b) => a.start - b.start || a.end - b.end);
+  const entries = motion.filter((m) => m.end > m.start && m.kind !== "caption").sort((a, b) => a.start - b.start || a.end - b.end);
   for (const b of beats) {
     const first = entries.find((m) => m.start >= b.start - 1e-9 && m.start < b.end);
     if (first) add((first.start + Math.min(first.end, b.end)) / 2, `step ${b.i + 1} · transition`);

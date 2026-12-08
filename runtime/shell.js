@@ -18,10 +18,27 @@
   var root = document.querySelector(".en-root");
 
   // ------------------------------------------------ playback (rAF) ----
+  // With a soundtrack (<audio id="en-audio">), the audio element is the
+  // master clock: rAF keeps a smooth wall clock and re-locks to
+  // audio.currentTime whenever they drift apart by more than 80 ms. Every
+  // displayed frame is still the deterministic seek(t) frame.
+  var audio = document.getElementById("en-audio");
   var playing = false, rafId = 0, clockStart = 0, timeStart = 0;
+  function audioUsable() {
+    return audio && !audio.paused && !audio.seeking && audio.readyState >= 2 && audio.currentTime < (audio.duration || 0) - 0.05;
+  }
+  function syncAudio(t) {
+    if (!audio) return;
+    try { if (Math.abs(audio.currentTime - t) > 0.02) audio.currentTime = Math.min(t, audio.duration || t); } catch (err) {}
+  }
   function frameLoop(now) {
     if (!playing) return;
     var t = timeStart + (now - clockStart) / 1000;
+    if (audioUsable() && Math.abs(audio.currentTime - t) > 0.08) {
+      t = audio.currentTime;
+      timeStart = t;
+      clockStart = now;
+    }
     if (t >= DURATION) { api.seek(DURATION); pause(); return; }
     api.seek(t);
     rafId = requestAnimationFrame(frameLoop);
@@ -32,6 +49,12 @@
     playing = true;
     clockStart = performance.now();
     timeStart = api.getTime();
+    if (audio) {
+      syncAudio(timeStart);
+      var p = audio.play();
+      // Autoplay refused or no audio device: keep playing silently on the wall clock.
+      if (p && p.catch) p.catch(function () {});
+    }
     rafId = requestAnimationFrame(frameLoop);
     updateChrome();
   }
@@ -39,6 +62,7 @@
     playing = false;
     if (rafId) cancelAnimationFrame(rafId);
     rafId = 0;
+    if (audio && !audio.paused) audio.pause();
     updateChrome();
   }
   function toggle() { if (playing) pause(); else play(); }
@@ -46,7 +70,16 @@
     var was = playing;
     pause();
     api.seek(t);
+    syncAudio(api.getTime());
     if (was) play();
+  }
+  function setMuted(m) {
+    if (!audio) return;
+    audio.muted = m;
+    if (ui && ui.mute) {
+      ui.mute.textContent = m ? "Unmute" : "Mute";
+      ui.mute.setAttribute("aria-pressed", m ? "true" : "false");
+    }
   }
   function chapterIndex(t) {
     var idx = -1;
@@ -76,6 +109,7 @@
   var chrome = document.querySelector(".en-chrome");
   var ui = chrome ? {
     btn: chrome.querySelector(".en-play"),
+    mute: chrome.querySelector(".en-mute"),
     time: chrome.querySelector(".en-time"),
     scrub: chrome.querySelector(".en-scrub"),
     fill: chrome.querySelector(".en-scrub .fill"),
@@ -113,10 +147,12 @@
       ui.scrub.appendChild(tick);
     });
     ui.btn.addEventListener("click", function () { toggle(); });
+    if (ui.mute) ui.mute.addEventListener("click", function () { setMuted(!audio.muted); });
     var dragging = false, resume = false;
     var scrubTo = function (e) {
       var r = ui.scrub.getBoundingClientRect();
       api.seek(((e.clientX - r.left) / Math.max(1, r.width)) * DURATION);
+      syncAudio(api.getTime());
     };
     ui.scrub.addEventListener("pointerdown", function (e) {
       dragging = true;
@@ -148,6 +184,7 @@
     else if (k === "PageDown" || k === "]") chapterJump(1);
     else if (k === "PageUp" || k === "[") chapterJump(-1);
     else if (/^[1-9]$/.test(k) && chapters[Number(k) - 1]) jump(chapters[Number(k) - 1].start);
+    else if ((k === "m" || k === "M") && audio) setMuted(!audio.muted);
     else handled = false;
     if (handled) { e.preventDefault(); wake(); }
   });
@@ -162,6 +199,8 @@
   api.pause = pause;
   api.toggle = toggle;
   api.isPlaying = function () { return playing; };
+  api.audio = audio || null;
+  api.setMuted = setMuted;
   api.onSeek(updateChrome);
 
   fit();

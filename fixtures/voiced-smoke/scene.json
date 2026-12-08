@@ -1,0 +1,25 @@
+{
+  "title": "Enargeia voiced smoke · Gini impurity",
+  "lang": "zh-Hant",
+  "duration": "auto",
+  "fps": 30,
+  "hud": { "style": "droplet" },
+  "chapters": "auto",
+  "beats": [
+    {
+      "start": "chapter:c1",
+      "title": "一袋糖果有多「混」？",
+      "footnote": { "kind": "illustrative", "text": "7 紅 · 3 藍為示意資料" }
+    },
+    {
+      "start": "chapter:c2",
+      "title": "吉尼不純度",
+      "footnote": { "kind": "source", "text": "Breiman, Friedman, Olshen & Stone, 1984 · CART" }
+    },
+    {
+      "start": "chapter:c3",
+      "title": "代入比例",
+      "footnote": { "kind": "illustrative", "text": "1 − (0.7² + 0.3²) = 0.42，由 tests 重算" }
+    }
+  ]
+}

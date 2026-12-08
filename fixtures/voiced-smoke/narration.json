@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "lang": "zh-TW",
+  "tts": { "engine": "sapi", "voice": "auto", "rate": 0 },
+  "timing": { "leadIn": 0.6, "pauseAfter": 0.45, "chapterGap": 1.0, "tail": 1.4 },
+  "chapters": [
+    {
+      "id": "c1",
+      "label": "01 THE IDEA",
+      "lines": [
+        { "id": "s1.1", "text": "這袋糖果裡，有@dots「七顆紅、三顆藍」，混在一起。" },
+        { "id": "s1.2", "text": "混得越雜，[pause 0.3s]我們就說它越不純。", "pauseAfter": 0.6 }
+      ]
+    },
+    {
+      "id": "c2",
+      "label": "02 THE FORMULA",
+      "lines": [
+        { "id": "s2.1", "text": "@gini-formula「Gini 不純度」，等於一，減去每一類比例的平方和。", "pauseAfter": 0.6 }
+      ]
+    },
+    {
+      "id": "c3",
+      "label": "03 THE CHECK",
+      "lines": [
+        { "id": "s3.1", "text": "把比例代進去：@substitute「零點七的平方」，加上零點三的平方。" },
+        { "id": "s3.2", "text": "@minus「一減去零點五八」，得到@gini-value「零點四二」。" }
+      ]
+    }
+  ],
+  "mix": {
+    "chime": true,
+    "bgm": "ambient",
+    "bgmGainDb": -30,
+    "duckDb": 20,
+    "duckMode": "envelope",
+    "foley": [{ "at": "@gini-value", "kind": "drop", "gainDb": -24 }]
+  }
+}
