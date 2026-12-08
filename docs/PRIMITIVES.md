@@ -78,6 +78,8 @@ Working examples: `fixtures/smoke/scene.html` (Gini derivation) and `fixtures/pr
 - Nodes are words, never boxes. Box size is estimated from the label (`w`/`h` override it) and only anchors the arrows.
 - `from="other"` makes a node **emerge** from that node. Edges **draw** (stroke-dashoffset) side to side between the boxes, with a 14 px gap and an arrowhead.
 - `dim-at` steps a node back to soft ink, and fades an edge to `dim-to` (default 0.25) to make room for the next idea.
+- An edge without `at` draws once **both** of its nodes have landed (`at + dur`), so an emerging node never flies along its own drawn arrow. Several arrows on one side of a node fan out from distinct ports (≤ 24 px apart, ordered by destination) instead of sharing one start point.
+- Every node and edge is its own audit actor (`data-actor`); each edge declares `data-bind="#from #to"`, which exempts it (and arrows sharing a node) from the clearance rule, never from the collision rule.
 
 ## Runtime attributes added in Phase 1 (`film.js`)
 
@@ -89,3 +91,13 @@ Working examples: `fixtures/smoke/scene.html` (Gini derivation) and `fixtures/pr
 | `data-dim-mode="opacity"` + `data-dim-to` | dim by opacity instead of colour |
 | `--dim` (set on every dimmed actor) | lets nested semantic colours step back with it |
 | `data-hero` | marks the subject for `audit`'s ≥ 50 % rule (otherwise: everything visible on the stage) |
+
+## Phase 1.5: actor groups, emerge, starting poses
+
+| attribute / behaviour | meaning |
+| :-- | :-- |
+| actor group | `audit` groups stage ink by the nearest `[data-actor]` ancestor, else the top-level stage child. Groups must keep ≥ 48 px apart on settled frames (`clearance`) and never intersect at any frame (`collision`, motion sampled every 0.1 s). |
+| `data-actor` | split a container into separately audited groups (flow nodes and edges set it) |
+| `data-bind="#a #b"` | declare a semantic tie (an arrow and its nodes, a label and its mark): exempt from `clearance` only |
+| `data-in="emerge"` | the seed (scale 0.2) now leaves from the source's **edge** facing its destination, not from its middle, so it never draws on top of what it grows out of (a zero-size anchor keeps the centre start). `audit` still exempts the declared `data-from` source only until the seed first clears it. |
+| `data-track` key `{"at": 0, "dur": 0, "to": {...}}` | a starting pose. `emerge` lands on the tracked rest pose, so an element can be laid out where a later step needs it and start elsewhere (smoke: the derivation is laid out centred for step 3 and starts 231 px lower under the dots). |

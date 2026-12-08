@@ -15,6 +15,14 @@
 //   determinism       seek(t) differs by seek order or between player and composition (error)
 //   first_frame_empty nothing visible at t = 0 (error); stage empty at t = 0 (info)
 //   static_segment    no visible change for >= 3 s (warning)
+//   clearance         two visible actor groups on the stage sit closer than
+//                     CLEAR_MIN (48 px) on a settled frame (error); groups
+//                     tied by a declared data-bind (an arrow and its nodes)
+//                     are exempt
+//   collision         two visible actor groups intersect at any sampled
+//                     frame, transitions sampled every 0.1 s (error); an
+//                     emerging element is exempt only against its declared
+//                     data-from source, and only until it first clears it
 //   console_error     page errors / console.error while seeking (error)
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -26,6 +34,9 @@ export const ZONES = { header: [56, 180], stage: [210, 860], footnote: [860, 890
 export const STATIC_MAX = 3.0;
 const TOL = 0.75; // px of slack for zone edges
 const OVERLAP_MIN = 1.5; // px: ink boxes must intersect by more than this in x AND y
+export const CLEAR_MIN = 48; // px: breathing room between actor groups (EXPLAINER-STANDARD grid gutter x 2)
+export const VISIBLE_MIN = 0.15; // effective opacity above which a group counts as on screen
+export const MOTION_STEP = 0.1; // s: sampling step inside every motion window
 
 // ---------------------------------------------------------- in-page probe --
 
@@ -70,6 +81,45 @@ export function probeFrame(opts = {}) {
     }
     return themeBg;
   };
+
+  // ---- actor groups: nearest [data-actor], else the top-level stage child ----
+  const topOf = (el) => {
+    let n = el;
+    while (n && n.parentElement && n.parentElement !== stage) n = n.parentElement;
+    return n && n.parentElement === stage ? n : null;
+  };
+  const unitEl = (el) => (el.closest(".en-stage [data-actor]") || topOf(el));
+  const unitId = (u) => (u ? (u.id ? `#${u.id}` : `stage>${[...stage.children].indexOf(topOf(u))}`) : null);
+  const emergeOf = (el, uid) => {
+    for (let n = el; n && n !== stage; n = n.parentElement) {
+      if (n.getAttribute("data-in") !== "emerge" || !n.getAttribute("data-from")) continue;
+      let src = null;
+      try { src = stage.querySelector(n.getAttribute("data-from")); } catch {}
+      const su = src ? unitId(unitEl(src)) : null;
+      if (!su || su === uid) return null;
+      const at = Number(n.getAttribute("data-at") || 0);
+      const d = n.getAttribute("data-dur");
+      return { src: su, at, dur: d == null || d === "" ? 0.6 : Number(d) };
+    }
+    return null;
+  };
+  const unitInfo = (el) => {
+    if (!el.closest(".en-stage")) return {};
+    const uid = unitId(unitEl(el));
+    return { unit: uid, emerge: uid ? emergeOf(el, uid) : null };
+  };
+  const binds = {};
+  for (const el of stage.querySelectorAll("[data-bind]")) {
+    const uid = unitId(unitEl(el));
+    for (const sel of el.getAttribute("data-bind").split(/[\s,]+/).filter(Boolean)) {
+      let other = null;
+      try { other = stage.querySelector(sel); } catch {}
+      const oid = other ? unitId(unitEl(other)) : null;
+      if (!uid || !oid || oid === uid) continue;
+      (binds[uid] ??= []).push(oid);
+      (binds[oid] ??= []).push(uid);
+    }
+  }
 
   // ---- text runs with ink boxes (canvas metrics, scaled by transforms) ----
   const texts = [];
@@ -131,6 +181,7 @@ export function probeFrame(opts = {}) {
       color,
       bg,
       owner: el.closest("[data-in],[data-track],.en-prim,.en-hud > *,.en-footnote,.en-caption") ? describe(el.closest("[data-in],[data-track],.en-prim,.en-hud > *,.en-footnote,.en-caption")) : "",
+      ...unitInfo(el),
     });
   }
 
@@ -147,7 +198,7 @@ export function probeFrame(opts = {}) {
     if (o < 0.02) continue;
     const b = el.getBoundingClientRect();
     if (b.width < 0.5 || b.height < 0.5) continue;
-    graphics.push({ who: describe(el), kind: "box", opacity: o, box: { left: b.left, right: b.right, top: b.top, bottom: b.bottom } });
+    graphics.push({ who: describe(el), kind: "box", opacity: o, box: { left: b.left, right: b.right, top: b.top, bottom: b.bottom }, ...unitInfo(el) });
   }
   for (const shape of stage.querySelectorAll("svg path, svg line, svg polyline, svg circle, svg rect")) {
     if (shape.closest(".katex")) continue;
@@ -178,6 +229,7 @@ export function probeFrame(opts = {}) {
       radius: sw / 2,
       points: pts,
       box: { left: Math.min(...xs) - sw / 2, right: Math.max(...xs) + sw / 2, top: Math.min(...ys) - sw / 2, bottom: Math.max(...ys) + sw / 2 },
+      ...unitInfo(shape),
     });
   }
 
@@ -260,6 +312,7 @@ export function probeFrame(opts = {}) {
     overlaps,
     graphics,
     decorated,
+    binds,
     slots: { chapter: rect(".en-chapter"), title: rect(".en-title"), dots: rect(".en-dots"), footnote: rect(".en-footnote"), caption: rect(".en-caption") },
     hero: [...stage.querySelectorAll("[data-hero]")].filter((el) => effOpacity(el) > 0.5).map((el) => {
       const b = el.getBoundingClientRect();
@@ -373,6 +426,88 @@ export function frameFindings(p, t, { settled, stepEnd = settled }) {
   return out;
 }
 
+// ------------------------------------------------- actor-group rules -----
+
+/** Signed gap between two boxes: >= 0 apart (Euclidean), < 0 penetration depth. */
+export function rectGap(a, b) {
+  const gx = Math.max(a.left - b.right, b.left - a.right);
+  const gy = Math.max(a.top - b.bottom, b.top - a.bottom);
+  if (gx < 0 && gy < 0) return Math.max(gx, gy);
+  return Math.hypot(Math.max(gx, 0), Math.max(gy, 0));
+}
+const parts = (g) => (g.kind === "stroke" ? g.points.map(([x, y]) => ({ left: x - g.radius, right: x + g.radius, top: y - g.radius, bottom: y + g.radius })) : [g.box]);
+/** Gap between two atoms (text ink box, filled box, or a sampled stroke). */
+export function atomGap(A, B, cap = CLEAR_MIN) {
+  const g0 = rectGap(A.box, B.box);
+  if (g0 >= cap || (A.kind !== "stroke" && B.kind !== "stroke")) return g0; // box gap is a lower bound for strokes
+  let best = Infinity;
+  for (const a of parts(A)) for (const b of parts(B)) best = Math.min(best, rectGap(a, b));
+  return best;
+}
+const unionBox = (xs) => ({ left: Math.min(...xs.map((x) => x.box.left)), right: Math.max(...xs.map((x) => x.box.right)), top: Math.min(...xs.map((x) => x.box.top)), bottom: Math.max(...xs.map((x) => x.box.bottom)) });
+function closest(As, Bs) {
+  let best = { gap: Infinity, a: null, b: null };
+  for (const a of As) {
+    for (const b of Bs) {
+      const g = atomGap(a, b);
+      if (g < best.gap) best = { gap: g, a, b };
+    }
+  }
+  return best;
+}
+/** Declared ties: U binds V directly, or both bind one common group (two arrows on one node). */
+const boundPair = (binds, U, V) => (binds[U] || []).includes(V) || (binds[U] || []).some((w) => (binds[V] || []).includes(w));
+const label = (x) => (x.text != null ? `${x.who} "${x.text}"` : x.who);
+
+/**
+ * Clearance and pass-through between actor groups on one frame.
+ * @param {object} p        probeFrame() result
+ * @param {number} t        time (s)
+ * @param {object} o
+ * @param {boolean} o.settled  nothing moves at t (clearance is judged here only)
+ * @param {Map} o.takeoff   per-emerge state carried across ascending samples
+ */
+export function unitFindings(p, t, { settled, takeoff = new Map() }) {
+  const out = [];
+  const atoms = [...p.texts.filter((x) => x.zone === "stage"), ...p.graphics].filter((a) => a.unit && a.opacity > VISIBLE_MIN);
+  const units = new Map();
+  for (const a of atoms) (units.get(a.unit) ?? units.set(a.unit, []).get(a.unit)).push(a);
+  const ids = [...units.keys()].sort();
+  const binds = p.binds || {};
+  for (let i = 0; i < ids.length; i++) {
+    for (let j = i + 1; j < ids.length; j++) {
+      const U = ids[i];
+      const V = ids[j];
+      let As = units.get(U);
+      let Bs = units.get(V);
+      if (rectGap(unionBox(As), unionBox(Bs)) >= CLEAR_MIN) continue;
+      // Emerge take-off: atoms growing out of the other group are exempt
+      // against it until the first sample at which they have cleared it.
+      const exempt = (mine, theirs, me, them) => {
+        const flying = mine.filter((a) => a.emerge && a.emerge.src === them && t >= a.emerge.at - 1e-9 && t <= a.emerge.at + a.emerge.dur + 0.05);
+        if (!flying.length) return mine;
+        const key = `${me}<${them}@${flying[0].emerge.at}`;
+        if (takeoff.get(key) !== "clear" && closest(flying, theirs).gap < -OVERLAP_MIN) {
+          takeoff.set(key, "flying");
+          return mine.filter((a) => !flying.includes(a));
+        }
+        takeoff.set(key, "clear");
+        return mine;
+      };
+      As = exempt(As, Bs, U, V);
+      Bs = exempt(Bs, units.get(U), V, U);
+      if (!As.length || !Bs.length) continue;
+      const c = closest(As, Bs);
+      if (c.gap < -OVERLAP_MIN) {
+        out.push({ severity: "error", code: "collision", t, subject: `${U}|${V}`, message: `${U} and ${V} intersect${settled ? "" : " mid-motion"} (${label(c.a)} at ${fmtBox(c.a.box)} vs ${label(c.b)} at ${fmtBox(c.b.box)}, ${Math.round(-c.gap)} px deep): nothing may pass through another visible group` });
+      } else if (settled && c.gap < CLEAR_MIN && !boundPair(binds, U, V)) {
+        out.push({ severity: "error", code: "clearance", t, subject: `${U}|${V}`, message: `${U} and ${V} are ${Math.round(c.gap)} px apart (< ${CLEAR_MIN} px): ${label(c.a)} at ${fmtBox(c.a.box)} vs ${label(c.b)} at ${fmtBox(c.b.box)}` });
+      }
+    }
+  }
+  return out;
+}
+
 // ---------------------------------------------------------- driver -------
 
 const r3 = (x) => Math.round(x * 1000) / 1000;
@@ -388,6 +523,17 @@ export function auditSamples(scene, motion) {
   for (const m of motion) {
     set.add(r3((m.start + m.end) / 2));
     set.add(r3(m.end + 0.05));
+  }
+  return [...set].filter((t) => t >= 0 && t <= scene.duration).sort((a, b) => a - b);
+}
+
+/** Dense times inside every motion window (every MOTION_STEP s, both ends included). */
+export function motionSamples(scene, motion, step = MOTION_STEP) {
+  const set = new Set();
+  for (const m of motion) {
+    if (!(m.end > m.start)) continue;
+    const n = Math.max(2, Math.ceil((m.end - m.start) / step));
+    for (let k = 0; k <= n; k++) set.add(r3(m.start + ((m.end - m.start) * k) / n));
   }
   return [...set].filter((t) => t >= 0 && t <= scene.duration).sort((a, b) => a - b);
 }
@@ -410,13 +556,22 @@ export async function auditFilm({ built, browser }) {
     const probeSrc = probeFrame.toString();
     let settledCount = 0;
     const ends = new Set(beatWindows(scene).map((b) => r3(Math.max(b.start, b.end - 0.2))));
-    for (const t of samples) {
+    const main = new Set(samples);
+    const scan = [...new Set([...samples, ...motionSamples(scene, motion)])].sort((a, b) => a - b);
+    const takeoff = new Map();
+    let motionCount = 0;
+    for (const t of scan) {
       const settled = isSettled(motion, t);
-      if (settled) settledCount++;
       const p = await player.page.evaluate((tt, src, o) => {
         window.seek(tt);
         return new Function("o", `return (${src})(o)`)(o);
-      }, t, probeSrc, { overlap: settled });
+      }, t, probeSrc, { overlap: settled && main.has(t) });
+      findings.push(...unitFindings(p, t, { settled, takeoff }));
+      if (!main.has(t)) {
+        motionCount++;
+        continue;
+      }
+      if (settled) settledCount++;
       findings.push(...frameFindings(p, t, { settled, stepEnd: ends.has(t) }));
       if (t === 0) {
         if (!p.texts.length && !p.graphics.length) add("error", "first_frame_empty", "nothing is visible at t = 0", 0);
@@ -463,7 +618,7 @@ export async function auditFilm({ built, browser }) {
     }
 
     for (const e of [...player.errors, ...comp.errors]) add("error", "console_error", e);
-    return summarize(built, findings, samples, settledCount);
+    return summarize(built, findings, samples, settledCount, motionCount);
   } finally {
     await player.page.close();
     await comp.page.close();
@@ -471,7 +626,7 @@ export async function auditFilm({ built, browser }) {
 }
 
 /** Collapse repeats (same code + subject) into one finding with its times. */
-function summarize(built, raw, samples, settledCount) {
+function summarize(built, raw, samples, settledCount, motionCount = 0) {
   const map = new Map();
   for (const f of raw) {
     const k = `${f.severity}|${f.code}|${f.subject}`;
@@ -482,7 +637,7 @@ function summarize(built, raw, samples, settledCount) {
   const findings = [...map.values()].sort((a, b) => order[a.severity] - order[b.severity] || a.code.localeCompare(b.code));
   const counts = { error: 0, warning: 0, info: 0 };
   for (const f of findings) counts[f.severity]++;
-  return { theme: built.theme, title: built.scene.title, duration: built.scene.duration, outFile: built.outFile, findings, counts, samples, settledCount };
+  return { theme: built.theme, title: built.scene.title, duration: built.scene.duration, outFile: built.outFile, findings, counts, samples, settledCount, motionCount };
 }
 
 const CHECKS = [
@@ -498,15 +653,17 @@ const CHECKS = [
   ["first_frame_empty", "frame 0 shows something"],
   ["static_segment", `no stretch of >= ${STATIC_MAX} s without change`],
   ["console_error", "no page errors"],
+  ["clearance", `visible actor groups on the stage keep >= ${CLEAR_MIN} px apart on settled frames (data-bind pairs, and arrows sharing a node, exempt)`],
+  ["collision", `no visible actor group (opacity > ${VISIBLE_MIN}) passes through another, motion sampled every ${MOTION_STEP} s; emerge exempt only against its data-from source until it first clears it`],
 ];
 
 /** Markdown report for one or more audited themes. */
 export function auditMarkdown(results) {
   const lines = ["# enargeia audit report", ""];
   lines.push(`Generated ${new Date().toISOString()} by \`enargeia audit\`. Build artefacts are not committed.`, "");
-  lines.push("| theme | result | errors | warnings | info | samples (settled) | duration |", "| :-- | :-- | --: | --: | --: | --: | --: |");
+  lines.push("| theme | result | errors | warnings | info | samples (settled) | motion probes | duration |", "| :-- | :-- | --: | --: | --: | --: | --: | --: |");
   for (const r of results) {
-    lines.push(`| ${r.theme} | ${r.counts.error ? "**FAIL**" : "PASS"} | ${r.counts.error} | ${r.counts.warning} | ${r.counts.info} | ${r.samples.length} (${r.settledCount}) | ${r.duration} s |`);
+    lines.push(`| ${r.theme} | ${r.counts.error ? "**FAIL**" : "PASS"} | ${r.counts.error} | ${r.counts.warning} | ${r.counts.info} | ${r.samples.length} (${r.settledCount}) | ${r.motionCount ?? 0} | ${r.duration} s |`);
   }
   lines.push("", "## Checks", "", "| code | rule |", "| :-- | :-- |", ...CHECKS.map(([c, d]) => `| \`${c}\` | ${d} |`));
   for (const r of results) {

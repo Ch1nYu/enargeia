@@ -164,6 +164,20 @@
           var ss = srcActor ? stateAt(srcActor, t, depth + 1) : null;
           dx = from.cx + (ss ? ss.x : 0) - me.cx;
           dy = from.cy + (ss ? ss.y : 0) - me.cy;
+          // Leave from the source's edge that faces the destination, not
+          // from its middle: the seed (scale 0.2) starts just touching the
+          // source box, so it never draws on top of what it grows out of.
+          // A zero-size source (an anchor point) keeps the centre start.
+          var sw = src.offsetWidth || 0, sh = src.offsetHeight || 0, L = Math.sqrt(dx * dx + dy * dy);
+          if (sw > 0 && sh > 0 && L > 0) {
+            var sk = ss ? ss.scale : 1;
+            var hx = (sw / 2) * sk * (ss ? ss.sx : 1) + ((a.el.offsetWidth || 0) / 2) * 0.2 * a.sx;
+            var hy = (sh / 2) * sk * (ss ? ss.sy : 1) + ((a.el.offsetHeight || 0) / 2) * 0.2 * a.sy;
+            var ux = -dx / L, uy = -dy / L;
+            var k = Math.min(ux ? hx / Math.abs(ux) : Infinity, uy ? hy / Math.abs(uy) : Infinity, L);
+            dx += ux * k;
+            dy += uy * k;
+          }
         }
         s.x = lerp(dx, 0, p);
         s.y = lerp(dy, 0, p);
@@ -187,6 +201,26 @@
   }
   function stateAt(a, t, depth) {
     var s = entryState(a, t, depth || 0);
+    // emerge lands on the actor's tracked rest pose (a track key at t = 0
+    // with dur 0 sets a starting offset), so the flight never jumps.
+    if (a.kind === "emerge" && a.track.length) {
+      var rest = applyTrack(a, { x: 0, y: 0, scale: 1, sx: s.sx, sy: s.sy, opacity: 1 }, t);
+      var p = progress(t, a.at, a.dur);
+      s.x += rest.x * p; // entry gives dx * (1 - p): lerp(dx, rest.x, p)
+      s.y += rest.y * p;
+      s.scale = s.scale * rest.scale;
+      s.sx = rest.sx;
+      s.sy = rest.sy;
+      s.opacity = s.opacity * rest.opacity;
+    } else {
+      applyTrack(a, s, t);
+    }
+    if (a.out != null) s.opacity *= 1 - progress(t, a.out, a.outDur);
+    s.dim = a.dimAt != null ? progress(t, a.dimAt, a.dimDur) : 0;
+    if (a.dimMode === "opacity") s.opacity *= lerp(1, a.dimTo, s.dim);
+    return s;
+  }
+  function applyTrack(a, s, t) {
     for (var i = 0; i < a.track.length; i++) {
       var k = a.track[i];
       if (t < k.at) break;
@@ -199,9 +233,6 @@
       if (to.sy != null) s.sy = lerp(s.sy, to.sy, p);
       if (to.opacity != null) s.opacity = lerp(s.opacity, to.opacity, p);
     }
-    if (a.out != null) s.opacity *= 1 - progress(t, a.out, a.outDur);
-    s.dim = a.dimAt != null ? progress(t, a.dimAt, a.dimDur) : 0;
-    if (a.dimMode === "opacity") s.opacity *= lerp(1, a.dimTo, s.dim);
     return s;
   }
 

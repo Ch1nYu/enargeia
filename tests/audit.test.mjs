@@ -90,6 +90,52 @@ test("small subject, static stretch, empty first frame and console errors are re
   assert.ok(codes(r2).includes("console_error"));
 });
 
+const box = (id, x, y, extra = "") => `<div id="${id}" style="left: ${x}px; top: ${y}px; width: 100px; height: 100px; background: var(--sem-a);" ${extra || 'data-in="none"'}></div>`;
+
+test("clearance: groups closer than 48 px fail, a declared data-bind pair is exempt", { timeout: 300_000 }, async () => {
+  const { built } = project(
+    "close",
+    BASE,
+    [
+      box("dots", 300, 200),
+      box("formula", 300, 320), // 20 px under #dots
+      box("arrow", 900, 200, 'data-in="none" data-bind="#target"'),
+      box("target", 900, 320), // 20 px, but bound to #arrow
+      box("far", 1400, 200), // >= 48 px from everything
+    ].join("\n"),
+  );
+  const r = await auditFilm({ built, browser });
+  const cl = r.findings.filter((f) => f.code === "clearance");
+  assert.ok(cl.some((f) => f.severity === "error" && /#dots and #formula are 20 px apart \(< 48 px\)/.test(f.message)), JSON.stringify(cl));
+  assert.ok(!cl.some((f) => /#arrow|#target|#far/.test(f.message)), `bound / distant pairs pass: ${JSON.stringify(cl)}`);
+  assert.ok(!codes(r).includes("collision"), "nothing intersects");
+});
+
+test("collision: an object moving through another mid-transition fails; emerge is exempt only against its source", { timeout: 300_000 }, async () => {
+  const { built } = project(
+    "pass-through",
+    { ...BASE, duration: 5 },
+    [
+      // #runner slides right through #rock; settled before and after, far apart.
+      box("rock", 400, 60),
+      box("runner", 100, 60, `data-in="none" data-track='[{"at": 1, "dur": 1, "to": {"x": 600}}]'`),
+      // #kid grows out of #src (allowed) and then flies through #wall (not allowed).
+      box("src", 100, 400),
+      box("wall", 700, 400),
+      box("kid", 1300, 400, 'data-in="emerge" data-from="#src" data-at="2.5" data-dur="1"'),
+    ].join("\n"),
+  );
+  const r = await auditFilm({ built, browser });
+  const col = r.findings.filter((f) => f.code === "collision");
+  const hit = (a, b) => col.find((f) => f.severity === "error" && new RegExp(`${a} and ${b} intersect mid-motion`).test(f.message));
+  const rock = hit("#rock", "#runner");
+  assert.ok(rock, `pass-through caught: ${JSON.stringify(col)}`);
+  assert.ok(rock.times.every((t) => t > 1 && t < 2), `only mid-motion: ${rock.times}`);
+  assert.ok(hit("#kid", "#wall"), `emerge through an unrelated group caught: ${JSON.stringify(col)}`);
+  assert.ok(!col.some((f) => /#kid and #src|#src and #kid/.test(f.message)), "take-off from the declared source is exempt");
+  assert.ok(!r.findings.some((f) => f.code === "clearance" && /#rock|#runner/.test(f.message)), "settled frames keep their distance");
+});
+
 test("CLI: audit writes checks/audit-report.md and exits 1 on errors, 0 when clean", { timeout: 300_000 }, () => {
   const bad = project("cli-bad", BASE, `<div class="label" style="left: 900px; top: 120px; box-shadow: 0 2px 4px #000" data-in="none">陰影卡片</div>`);
   const r = spawnSync(process.execPath, [CLI, "audit", bad.dir, "--theme", "paper"], { encoding: "utf8", windowsHide: true, timeout: 240_000 });

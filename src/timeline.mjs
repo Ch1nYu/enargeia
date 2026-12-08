@@ -11,7 +11,8 @@ export function collectMotion() {
   };
   const out = [];
   const push = (kind, at, dur, el) => {
-    if (Number.isFinite(at)) out.push({ kind, start: at, end: at + Math.max(0, dur), id: el.id || el.getAttribute("class") || el.tagName });
+    // A zero-length key at t <= 0 is a starting pose, not motion.
+    if (Number.isFinite(at) && !(at <= 0 && dur <= 0)) out.push({ kind, start: at, end: at + Math.max(0, dur), id: el.id || el.getAttribute("class") || el.tagName });
   };
   for (const el of stage.querySelectorAll("[data-in]")) {
     const kind = el.getAttribute("data-in");

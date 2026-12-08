@@ -89,6 +89,27 @@ test("flow: nodes are text, edges attach side to side with a gap, from= emerges"
   assert.ok(estimateWidth("取樣") < estimateWidth("argmax"));
 });
 
+test("flow: arrows default to drawing after both ends land, forks fan out, nodes/edges are audit actors", () => {
+  const html = flow(
+    { id: "f", width: "1200", height: "400" },
+    `<en-node id="a" x="0" y="160" at="1" dur="0.5">A</en-node>
+     <en-node id="up" x="800" y="20" at="2" dur="0.5" from="a">U</en-node>
+     <en-node id="dn" x="800" y="300" at="2" dur="0.6" from="a">D</en-node>
+     <en-edge from="a" to="up"/><en-edge from="a" to="dn"/><en-edge from="a" to="dn" at="9"/>`,
+  );
+  const svgs = [...html.matchAll(/<svg ([^>]*)>/g)].map((m) => parseAttrs(m[1]));
+  assert.equal(svgs[0]["data-at"], "2.5", "after the later end (#up) lands");
+  assert.equal(svgs[1]["data-at"], "2.6");
+  assert.equal(svgs[2]["data-at"], "9", "an explicit at= wins");
+  assert.equal(svgs[0]["data-bind"], "#a #up");
+  assert.ok("data-actor" in svgs[0] && /<div id="a" class="en-node" data-actor/.test(html));
+  const starts = [...html.matchAll(/<path d="M([\d.]+) ([\d.]+)/g)].map((m) => Number(m[2]));
+  assert.equal(new Set(starts).size, 3, `three distinct ports on #a's right side: ${starts}`);
+  assert.ok(starts[0] < starts[1], "the upper branch leaves from the upper port");
+  const one = edgePath({ x: 0, y: 100, w: 100, h: 60 }, { x: 400, y: 100, w: 100, h: 60 }, 14, { s: -12, e: 0 });
+  assert.deepEqual([one.start, one.end], [{ x: 114, y: 118 }, { x: 386, y: 130 }]);
+});
+
 test("expandPrimitives leaves ordinary HTML alone", () => {
   const src = `<div class="label" data-in="rise">hi</div>`;
   assert.equal(expandPrimitives(src), src);
@@ -246,7 +267,7 @@ for (const theme of ["paper", "obsidian"]) {
       });
     const growing = await look(11.4);
     assert.match(growing.tNode, /translate\(-\d+(\.\d+)?px/, "÷T starts at its source (to the left) and moves right");
-    const drawing = await look(11.27);
+    const drawing = await look(11.97); // n-t lands at 11.8, then its arrow draws
     assert.ok(drawing.first.off > 0 && drawing.first.off < 1, `edge mid-draw (dashoffset ${drawing.first.off})`);
     const done = await look(14.8);
     assert.equal(done.first.off, 0);

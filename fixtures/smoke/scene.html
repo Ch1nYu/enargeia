@@ -2,18 +2,25 @@
      stage box (x 120..1800, y 210..860 on the 1920x1080 frame).
      Math is TeX, typeset by KaTeX at build time (no browser-side KaTeX). -->
 
-<!-- Beat 1: the data, grouped by class on a strict grid, counted in. -->
-<en-unit-grid id="marks" style="left: 252px; top: 190px;"
+<!-- Beat 1: the data, grouped by class on a strict grid, counted in,
+     centred on the stage (dots + legend). -->
+<en-unit-grid id="marks" style="left: 252px; top: 245px;"
   cols="10" cell="96" gap="24" shape="dot" in="rise" at="0.15" stagger="0.08"
   groups='[{"n":7,"cls":"sem-a","label":"紅"},{"n":3,"cls":"sem-b","label":"藍"}]' legend-out="2.8"
-  data-track='[{"at": 2.8, "dur": 0.6, "to": {"y": -175, "scale": 0.8, "opacity": 0.7}}]'
-  data-out="5.6"></en-unit-grid>
+  data-track='[{"at": 2.8, "dur": 0.6, "to": {"y": -110, "scale": 0.8, "opacity": 0.7}}]'
+  data-out="5.6" data-out-dur="0.3"></en-unit-grid>
 
-<!-- Beats 2-3: the formula grows out of the data it summarises, then the
-     substitution wipes in under it with every "=" on one vertical line. -->
-<en-derivation id="hero" class="hero center" style="top: 120px;"
-  data-in="emerge" data-from="#marks" data-at="3.0" data-dur="0.7" step="1.0">
+<!-- Beats 2-3: laid out where the full three-line derivation is centred
+     (beat 3). Its starting pose (y +231) puts the first line 80 px under the
+     shrunken dots, the pair centred on the stage; the formula grows out of
+     the data it summarises and lands on that pose. In beat 3 the dots leave
+     first, then the formula rises to its layout and the substitution wipes
+     in under it, every "=" on one vertical line. Nothing moves through
+     anything visible (enargeia audit: clearance + collision). -->
+<en-derivation id="hero" class="hero center" style="top: 70px;"
+  data-in="emerge" data-from="#marks" data-at="3.0" data-dur="0.7" step="0.7"
+  data-track='[{"at": 0, "dur": 0, "to": {"y": 231}}, {"at": 5.8, "dur": 0.6, "to": {"y": 0}}]'>
   <en-line in="none">\mathrm{Gini} &= 1 - \sum_{i} p_i^{2}</en-line>
-  <en-line at="5.9">&= 1 - \left(\sema{0.7}^{2} + \semb{0.3}^{2}\right)</en-line>
-  <en-line at="6.9" hl-at="7.75">&= 1 - 0.58 = \hl{0.42}</en-line>
+  <en-line at="6.4">&= 1 - \left(\sema{0.7}^{2} + \semb{0.3}^{2}\right)</en-line>
+  <en-line at="7.1" hl-at="7.95">&= 1 - 0.58 = \hl{0.42}</en-line>
 </en-derivation>

@@ -93,11 +93,15 @@ for (const theme of ["paper", "obsidian"]) {
           }
           return true;
         };
+        // A top-level container is measured by its visible children: lines
+        // of a derivation that have not wiped in yet may sit below the stage
+        // while the container rests on a starting pose (smoke, beat 2).
         const stageItems = [...document.querySelectorAll(".en-stage > *, .en-cell, .en-drow")]
           .filter(visible)
           .map((el) => {
-            const b = el.getBoundingClientRect();
-            return { id: el.id || el.className.baseVal || el.className, top: b.top, bottom: b.bottom };
+            const kids = el.parentElement.classList.contains("en-stage") ? [...el.children].filter(visible) : [];
+            const rs = (kids.length ? kids : [el]).map((k) => k.getBoundingClientRect());
+            return { id: el.id || el.className.baseVal || el.className, top: Math.min(...rs.map((b) => b.top)), bottom: Math.max(...rs.map((b) => b.bottom)) };
           });
         const decorated = [...document.querySelectorAll(".en-root *")].filter((el) => {
           const cs = getComputedStyle(el);

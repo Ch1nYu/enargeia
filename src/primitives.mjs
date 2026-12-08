@@ -353,6 +353,7 @@ export function flow(a, body) {
     const attrs = [
       `id="${esc(id)}"`,
       `class="en-node${na.cls ? ` ${esc(na.cls)}` : ""}"`,
+      "data-actor",
       `style="left:${nd.x}px;top:${nd.y}px;width:${nd.w}px;height:${nd.h}px"`,
       `data-in="${esc(kind)}"`,
       `data-at="${num(na, "at", 0, id)}"`,
@@ -363,20 +364,58 @@ export function flow(a, body) {
     if (na.out != null) attrs.push(`data-out="${num(na, "out", 0, id)}"`);
     html.push(`<div ${attrs.join(" ")}><span class="en-node-label">${nd.inner}</span></div>`);
   }
-  for (const { a: ea } of children(body, "en-edge")) {
+  // Ports: several arrows on one side of a node fan out from distinct
+  // points (ordered by where they go) instead of sharing one start, so a
+  // fork never draws two strokes on top of each other.
+  const edges = children(body, "en-edge");
+  for (const { a: ea } of edges) {
+    if (!nodes.has(ea.from) || !nodes.has(ea.to)) throw new Error(`${where} edge ${ea.from}->${ea.to}: unknown node`);
+  }
+  const ports = new Map();
+  const sides = new Map();
+  edges.forEach(({ a: ea }, k) => {
+    const A = nodes.get(ea.from);
+    const B = nodes.get(ea.to);
+    const side = edgeSide(A, B);
+    for (const [node, other, end, sd] of [[ea.from, B, "s", side], [ea.to, A, "e", -side]]) {
+      const key = `${node}|${sd}`;
+      if (!sides.has(key)) sides.set(key, []);
+      const perp = Math.abs(side) === 1 ? other.y + other.h / 2 : other.x + other.w / 2;
+      sides.get(key).push({ k, end, perp });
+    }
+  });
+  for (const [key, list] of sides) {
+    const nd = nodes.get(key.split("|")[0]);
+    const span = Math.abs(Number(key.split("|")[1])) === 1 ? nd.h : nd.w;
+    const pitch = list.length > 1 ? Math.min(24, (span - 16) / (list.length - 1)) : 0;
+    list.sort((p, q) => p.perp - q.perp).forEach((it, i) => {
+      const off = r3((i - (list.length - 1) / 2) * pitch);
+      ports.set(`${it.k}|${it.end}`, off);
+    });
+  }
+  // Node landing times: an arrow with no at= draws once both ends have
+  // landed, so an emerging node never flies along its own drawn arrow.
+  const landing = (id) => {
+    const na = nodes.get(id).a;
+    return num(na, "at", 0, id) + num(na, "dur", 0.6, id);
+  };
+  for (const [k, { a: ea }] of edges.entries()) {
     const w = `${where} edge ${ea.from}->${ea.to}`;
     const A = nodes.get(ea.from);
     const B = nodes.get(ea.to);
-    if (!A || !B) throw new Error(`${w}: unknown node`);
-    const { d, head } = edgePath(A, B, GAP);
+    const { d, head } = edgePath(A, B, GAP, { s: ports.get(`${k}|s`) ?? 0, e: ports.get(`${k}|e`) ?? 0 });
     const attrs = [
       `id="${esc(a.id)}-e-${esc(ea.from)}-${esc(ea.to)}"`,
       `class="en-edge${ea.cls ? ` ${esc(ea.cls)}` : ""}"`,
       `width="${W}"`,
       `height="${H}"`,
       `viewBox="0 0 ${W} ${H}"`,
+      "data-actor",
+      // An arrow is bound to the two nodes it joins: audit exempts that
+      // pair from the clearance rule (never from the collision rule).
+      `data-bind="#${esc(ea.from)} #${esc(ea.to)}"`,
       `data-in="draw"`,
-      `data-at="${num(ea, "at", 0, w)}"`,
+      `data-at="${num(ea, "at", r3(Math.max(landing(ea.from), landing(ea.to))), w)}"`,
       `data-dur="${num(ea, "dur", 0.5, w)}"`,
     ];
     if (ea["dim-at"] != null) attrs.push(`data-dim-at="${num(ea, "dim-at", 0, w)}"`, `data-dim-mode="opacity"`, `data-dim-to="${num(ea, "dim-to", 0.25, w)}"`);
@@ -399,8 +438,18 @@ export function estimateWidth(label, font = 40) {
   return Math.round(em * font + 24);
 }
 
-/** Side-to-side cubic from box A to box B with an arrowhead at B. */
-export function edgePath(A, B, gap = 14) {
+/** Which side of A an arrow to B leaves from: +1 right, -1 left, +2 bottom, -2 top. */
+export function edgeSide(A, B) {
+  const dx = B.x + B.w / 2 - (A.x + A.w / 2);
+  const dy = B.y + B.h / 2 - (A.y + A.h / 2);
+  return Math.abs(dx) >= Math.abs(dy) ? Math.sign(dx) || 1 : 2 * (Math.sign(dy) || 1);
+}
+
+/**
+ * Side-to-side cubic from box A to box B with an arrowhead at B. `port.s` /
+ * `port.e` shift the start / end along the node side (perpendicular px).
+ */
+export function edgePath(A, B, gap = 14, port = { s: 0, e: 0 }) {
   const ca = { x: A.x + A.w / 2, y: A.y + A.h / 2 };
   const cb = { x: B.x + B.w / 2, y: B.y + B.h / 2 };
   const dx = cb.x - ca.x;
@@ -413,16 +462,16 @@ export function edgePath(A, B, gap = 14) {
   let dir;
   if (horizontal) {
     const sg = Math.sign(dx) || 1;
-    s = { x: sg > 0 ? A.x + A.w + gap : A.x - gap, y: ca.y };
-    e = { x: sg > 0 ? B.x - gap : B.x + B.w + gap, y: cb.y };
+    s = { x: sg > 0 ? A.x + A.w + gap : A.x - gap, y: ca.y + (port.s || 0) };
+    e = { x: sg > 0 ? B.x - gap : B.x + B.w + gap, y: cb.y + (port.e || 0) };
     const m = (e.x - s.x) / 2;
     c1 = { x: s.x + m, y: s.y };
     c2 = { x: e.x - m, y: e.y };
     dir = { x: sg, y: 0 };
   } else {
     const sg = Math.sign(dy) || 1;
-    s = { x: ca.x, y: sg > 0 ? A.y + A.h + gap : A.y - gap };
-    e = { x: cb.x, y: sg > 0 ? B.y - gap : B.y + B.h + gap };
+    s = { x: ca.x + (port.s || 0), y: sg > 0 ? A.y + A.h + gap : A.y - gap };
+    e = { x: cb.x + (port.e || 0), y: sg > 0 ? B.y - gap : B.y + B.h + gap };
     const m = (e.y - s.y) / 2;
     c1 = { x: s.x, y: s.y + m };
     c2 = { x: e.x, y: e.y - m };
