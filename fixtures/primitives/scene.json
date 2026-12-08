@@ -21,7 +21,7 @@
     },
     {
       "label": "04 FLOW",
-      "start": 10.6
+      "start": 10.0
     }
   ],
   "beats": [
@@ -53,7 +53,7 @@
       }
     },
     {
-      "start": 10.6,
+      "start": 10.0,
       "title": "從分數到取樣",
       "caption": "最後從機率中取樣",
       "footnote": {

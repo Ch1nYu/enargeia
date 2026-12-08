@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { derivation, distribution, edgePath, estimateWidth, expandPrimitives, flow, parseAttrs, unitGrid } from "../src/primitives.mjs";
-import { at, buildFixture, launchChrome, openFilm, PRIMITIVES, statesAt } from "./helpers.mjs";
+import { at, buildFixture, launchChrome, openFilm, PRIMITIVES, SMOKE, statesAt } from "./helpers.mjs";
 
 const attrsOf = (html, re) => parseAttrs(re.exec(html)[1]);
 
@@ -28,8 +28,8 @@ test("derivation: lines split at &, auto timing, step-back dims and highlight", 
   assert.throws(() => derivation({}, `<en-line at="2">a</en-line><en-line at="1">b</en-line>`), /starts before/);
 });
 
-test("unit grid: exact integer grid, group colours, counters, waffle unit key", () => {
-  const html = unitGrid({ id: "g", cols: "4", cell: "30", gap: "10", at: "1", stagger: "0.1", groups: '[{"n":5,"cls":"sem-a","label":"A"},{"n":2,"cls":"sem-b"}]', unit: "1 格 = 10", shape: "square" });
+test("unit grid: exact integer grid, group colours, opt-in counters, waffle unit key", () => {
+  const html = unitGrid({ id: "g", cols: "4", cell: "30", gap: "10", at: "1", stagger: "0.1", groups: '[{"n":5,"cls":"sem-a","label":"A"},{"n":2,"cls":"sem-b"}]', unit: "1 格 = 10", shape: "square", count: "up" });
   const cells = [...html.matchAll(/<span (id="g-c\d+"[^>]*)><\/span>/g)].map((m) => parseAttrs(m[1]));
   assert.equal(cells.length, 7);
   const pos = cells.map((c) => /left:(\d+)px;top:(\d+)px/.exec(c.style).slice(1).map(Number));
@@ -44,6 +44,18 @@ test("unit grid: exact integer grid, group colours, counters, waffle unit key", 
   assert.equal([...broken.matchAll(/top:(\d+)px/g)].filter((m) => m[1] !== "0").length, 2, "break=group starts the next group on a new row");
   assert.throws(() => unitGrid({ groups: '[{"n":1.5}]' }), /non-negative integer/);
   assert.throws(() => unitGrid({}), /needs groups/);
+  assert.throws(() => unitGrid({ count: "roll", groups: '[{"n":1}]' }), /count must be/);
+});
+
+test("unit grid: counts are static by default (a few dots never count 1 to 7)", () => {
+  const html = unitGrid({ id: "g", cols: "10", groups: '[{"n":7,"cls":"sem-a","label":"紅"},{"n":3,"cls":"sem-b","label":"藍"}]' });
+  assert.doesNotMatch(html, /data-num/, "no running counter");
+  const counts = [...html.matchAll(/<span class="en-num">(\d+)<\/span>/g)].map((m) => m[1]);
+  assert.deepEqual(counts, ["7", "3"], "the legend shows the final counts");
+  // The smoke fixture's Gini dots use the default: no counter anywhere.
+  const smoke = expandPrimitives(readFileSync(path.join(SMOKE, "scene.html"), "utf8"));
+  const marks = smoke.slice(smoke.indexOf('id="marks"'), smoke.indexOf('id="hero"'));
+  assert.ok(marks.includes("en-legend") && !marks.includes("data-num"), "Gini dots show 7 / 3 statically");
 });
 
 test("distribution: bars grow to state 0 then morph; labels ride the bar tops", () => {
@@ -63,17 +75,18 @@ test("distribution: bars grow to state 0 then morph; labels ride the bar tops", 
   assert.throws(() => distribution({ states: "[[1],[1]]", param: '{"values":[1]}' }), /one value per state/);
 });
 
-test("flow: nodes are text, edges attach side to side with a gap, from= emerges", () => {
+test("flow: nodes are text, edges attach side to side with a gap, in=emerge is opt-in", () => {
   const html = flow(
     { id: "f", width: "800", height: "300" },
     `<en-node id="a" x="0" y="100" w="100" h="60" at="1">A</en-node>
-     <en-node id="b" x="400" y="0" w="100" h="60" at="2" from="a" dim-at="5">B</en-node>
+     <en-node id="b" x="400" y="0" w="100" h="60" at="2" in="emerge" from="a" dim-at="5">B</en-node>
      <en-edge from="a" to="b" at="1.5" dim-at="5"/>`,
   );
   const b = attrsOf(html, /<div (id="b"[^>]*)>/);
   assert.equal(b["data-in"], "emerge");
   assert.equal(b["data-from"], "#a");
   assert.equal(b["data-dim-at"], "5");
+  assert.equal(attrsOf(html, /<div (id="a"[^>]*)>/)["data-in"], "rise", "nodes fade up in place by default");
   const e = attrsOf(html, /<svg ([^>]*)>/);
   assert.equal(e.id, "f-e-a-b");
   assert.equal(e["data-in"], "draw");
@@ -89,17 +102,51 @@ test("flow: nodes are text, edges attach side to side with a gap, from= emerges"
   assert.ok(estimateWidth("取樣") < estimateWidth("argmax"));
 });
 
-test("flow: arrows default to drawing after both ends land, forks fan out, nodes/edges are audit actors", () => {
+test("flow: default timing is causal, strictly left to right (node, arrow, node), whatever the source order", () => {
+  // Chain a -> b -> c -> {up, dn}, declared out of order.
+  const html = flow(
+    { id: "f", width: "1600", height: "400", at: "1", "node-dur": "0.4", "edge-dur": "0.3" },
+    `<en-node id="c" x="800" y="160">C</en-node>
+     <en-node id="dn" x="1200" y="300">D</en-node>
+     <en-node id="a" x="0" y="160">A</en-node>
+     <en-node id="up" x="1200" y="20">U</en-node>
+     <en-node id="b" x="400" y="160">B</en-node>
+     <en-edge from="c" to="dn" dur="0.5"/><en-edge from="b" to="c"/><en-edge from="c" to="up" dur="0.5"/><en-edge from="a" to="b"/>`,
+  );
+  const node = (id) => attrsOf(html, new RegExp(`<div (id="${id}"[^>]*)>`));
+  const edge = (f, t) => attrsOf(html, new RegExp(`<svg (id="f-e-${f}-${t}"[^>]*)>`));
+  const span = (x) => [Number(x["data-at"]), Number(x["data-at"]) + Number(x["data-dur"])];
+  const order = [node("a"), edge("a", "b"), node("b"), edge("b", "c"), node("c")];
+  assert.deepEqual(order.map((x) => x["data-at"]), ["1", "1.4", "1.7", "2.1", "2.4"]);
+  for (let i = 1; i < order.length; i++) {
+    assert.ok(Math.abs(span(order[i])[0] - span(order[i - 1])[1]) < 1e-9, `step ${i} starts when step ${i - 1} ends`);
+  }
+  // Fork: both branches draw together once C lands, then both nodes appear together.
+  assert.equal(edge("c", "up")["data-at"], "2.8");
+  assert.equal(edge("c", "dn")["data-at"], "2.8");
+  assert.equal(node("up")["data-at"], "3.3");
+  assert.equal(node("dn")["data-at"], "3.3");
+  // Nodes are left to right in time as well as in space.
+  const xs = ["a", "b", "c", "up"].map((id) => [Number(/left:(\d+)px/.exec(node(id).style)[1]), Number(node(id)["data-at"])]);
+  for (let i = 1; i < xs.length; i++) assert.ok(xs[i][0] > xs[i - 1][0] && xs[i][1] > xs[i - 1][1], `left-to-right ${JSON.stringify(xs)}`);
+  assert.ok(!/data-in="emerge"/.test(html), "no node flies across its arrow");
+  // Every arrow is drawn from its source to its target (path starts at the source side).
+  const d = /id="f-e-a-b"[^>]*><path d="M([\d.]+) [\d.]+ C[^"]* ([\d.]+) [\d.]+"/.exec(html);
+  assert.ok(Number(d[1]) < Number(d[2]), "a -> b draws left to right");
+  assert.throws(() => flow({}, `<en-node id="p">p</en-node><en-node id="q">q</en-node><en-edge from="p" to="q"/><en-edge from="q" to="p"/>`), /cycle/);
+});
+
+test("flow: explicit at= wins, forks fan out, nodes/edges are audit actors", () => {
   const html = flow(
     { id: "f", width: "1200", height: "400" },
     `<en-node id="a" x="0" y="160" at="1" dur="0.5">A</en-node>
-     <en-node id="up" x="800" y="20" at="2" dur="0.5" from="a">U</en-node>
-     <en-node id="dn" x="800" y="300" at="2" dur="0.6" from="a">D</en-node>
+     <en-node id="up" x="800" y="20" at="2" dur="0.5">U</en-node>
+     <en-node id="dn" x="800" y="300" at="2" dur="0.6">D</en-node>
      <en-edge from="a" to="up"/><en-edge from="a" to="dn"/><en-edge from="a" to="dn" at="9"/>`,
   );
   const svgs = [...html.matchAll(/<svg ([^>]*)>/g)].map((m) => parseAttrs(m[1]));
-  assert.equal(svgs[0]["data-at"], "2.5", "after the later end (#up) lands");
-  assert.equal(svgs[1]["data-at"], "2.6");
+  assert.equal(svgs[0]["data-at"], "1.5", "an arrow draws once its source has landed");
+  assert.equal(svgs[1]["data-at"], "1.5");
   assert.equal(svgs[2]["data-at"], "9", "an explicit at= wins");
   assert.equal(svgs[0]["data-bind"], "#a #up");
   assert.ok("data-actor" in svgs[0] && /<div id="a" class="en-node" data-actor/.test(html));
@@ -235,7 +282,7 @@ for (const theme of ["paper", "obsidian"]) {
       }));
     const px = (v) => Math.round((v / 0.9) * 300 * 10) / 10;
     const a = await read(8.6);
-    const b = await read(10.4);
+    const b = await read(9.9);
     const near = (x, y) => Math.abs(x - y) <= 1;
     assert.ok(a.h.every((h, i) => near(h, px([0.58, 0.21, 0.13, 0.08][i]))), `T=1 heights ${a.h}`);
     assert.ok(b.h.every((h, i) => near(h, px([0.83, 0.11, 0.04, 0.02][i]))), `T=0.5 heights ${b.h}`);
@@ -243,12 +290,12 @@ for (const theme of ["paper", "obsidian"]) {
     assert.deepEqual(b.v, ["0.83", "0.11", "0.04", "0.02"]);
     assert.deepEqual([a.T, b.T], ["1.0", "0.5"]);
     assert.ok(b.knob < a.knob, "the dial knob turns toward lower T");
-    const mid = await read(9.3);
+    const mid = await read(9.1);
     assert.ok(mid.h[0] > a.h[0] && mid.h[0] < b.h[0], "smooth morph in between");
     await page.close();
   });
 
-  test(`${theme}: flow nodes emerge, edges draw, the unused branch dims`, async () => {
+  test(`${theme}: flow reveals left to right (node, arrow, node), the unused branch dims`, async () => {
     const { page } = await openFilm(browser, built[theme].outFile);
     const tk = await page.evaluate(tokens);
     const look = (t) =>
@@ -257,18 +304,33 @@ for (const theme of ["paper", "obsidian"]) {
           const el = document.getElementById(id);
           return { off: Number(el.querySelector("path").style.strokeDashoffset), op: Number(el.style.opacity), vis: el.style.visibility };
         };
+        const node = (id) => ({ op: Number(document.getElementById(id).style.opacity), tf: document.getElementById(id).style.transform });
         return {
-          tNode: document.getElementById("n-t").style.transform,
+          z: node("n-z"),
+          tNode: node("n-t"),
+          sample: node("n-sample"),
           first: edge("pipeline-e-n-z-n-t"),
+          second: edge("pipeline-e-n-t-n-s"),
+          fork: edge("pipeline-e-n-p-n-sample"),
           argmax: edge("pipeline-e-n-p-n-argmax"),
           argmaxColor: getComputedStyle(document.getElementById("n-argmax")).color,
           sampleColor: getComputedStyle(document.getElementById("n-sample")).color,
         };
       });
-    const growing = await look(11.4);
-    assert.match(growing.tNode, /translate\(-\d+(\.\d+)?px/, "÷T starts at its source (to the left) and moves right");
-    const drawing = await look(11.97); // n-t lands at 11.8, then its arrow draws
-    assert.ok(drawing.first.off > 0 && drawing.first.off < 1, `edge mid-draw (dashoffset ${drawing.first.off})`);
+    // n-z 10.3-10.6, z->t 10.6-10.9, n-t 10.9-11.2, t->s 11.2-11.5, ... p->{sample,argmax} 12.4-12.75
+    const drawing = await look(10.75);
+    assert.equal(drawing.z.op, 1, "the source node has landed");
+    assert.ok(drawing.first.off > 0 && drawing.first.off < 1, `first arrow mid-draw (dashoffset ${drawing.first.off})`);
+    assert.equal(drawing.tNode.op, 0, "the next node waits for its arrow");
+    assert.equal(drawing.second.vis, "hidden", "later arrows wait too");
+    const landing = await look(11.05);
+    assert.equal(landing.first.off, 0, "arrow arrived");
+    assert.ok(landing.tNode.op > 0 && landing.tNode.op < 1, `÷T fades in after its arrow (${landing.tNode.op})`);
+    assert.match(landing.tNode.tf, /translate\(0px, \d+(\.\d+)?px\)/, "in place, with a small lift (no sideways flight)");
+    assert.equal(landing.second.vis, "hidden");
+    const forking = await look(12.6);
+    assert.ok(forking.fork.off > 0 && forking.fork.off < 1, "fork branch draws");
+    assert.equal(forking.sample.op, 0, "branch node waits for its arrow");
     const done = await look(14.8);
     assert.equal(done.first.off, 0);
     assert.equal(done.argmax.op, 0.25, "dimmed edge fades to 25 %");
@@ -278,7 +340,7 @@ for (const theme of ["paper", "obsidian"]) {
   });
 
   test(`${theme}: primitives film is deterministic across seek order and build targets`, async () => {
-    const times = [0, 0.55, 1.6, 3.3, 4.2, 6.8, 8.0, 9.3, 10.4, 11.3, 12.6, 14.8, 15];
+    const times = [0, 0.55, 1.6, 3.3, 4.2, 6.8, 8.0, 9.3, 10.4, 11.3, 12.6, 13.5, 14.8, 15];
     const player = await openFilm(browser, built[theme].outFile);
     const comp = await openFilm(browser, path.join(built[theme].compositionDir, "index.html"));
     const f = await statesAt(player.page, times);

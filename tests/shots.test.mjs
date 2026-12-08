@@ -56,6 +56,6 @@ test("CLI shots writes a 3x4 contact sheet per theme from HyperFrames snapshots"
   assert.ok(size.h >= 4 * 360 && size.h < 4 * (360 + 40) + 40, `sheet height ${size.h}`);
   const frames = readdirSync(path.join(dir, "frames")).filter((f) => f.endsWith(".png"));
   assert.equal(frames.length, 12);
-  // Every step end (end - 0.2 s) is on the sheet: 3.4, 6.8, 10.4, 14.8.
-  for (const t of ["3.40", "6.80", "10.40", "14.80"]) assert.ok(frames.some((f) => f.includes(`-t${t}.png`)), `frame at ${t}`);
+  // Every step end (end - 0.2 s) is on the sheet: 3.4, 6.8, 9.8, 14.8.
+  for (const t of ["3.40", "6.80", "9.80", "14.80"]) assert.ok(frames.some((f) => f.includes(`-t${t}.png`)), `frame at ${t}`);
 });

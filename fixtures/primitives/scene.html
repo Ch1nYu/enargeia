@@ -11,31 +11,31 @@
   <en-line>&= \frac{7.39}{12.76} = \hl{\sema{0.58}}</en-line>
 </en-derivation>
 
-<!-- Beat 2 · unit grid: 100 squares expand out of the grid centre and count up. -->
+<!-- Beat 2 · unit grid: 100 squares expand out of the grid centre; count="up" opts in to running counters (a big waffle benefits from them). -->
 <en-unit-grid id="waffle" style="left: 345px; top: 150px;"
   cols="20" cell="40" gap="10" shape="square" in="emerge" at="3.9" stagger="0.015" cell-dur="0.45"
   groups='[{"n":58,"cls":"sem-a","label":"類別 A"},{"n":42,"cls":"sem-b","label":"其他三類"}]'
-  unit="1 格 = 1%" data-out="7.0" data-out-dur="0.4"></en-unit-grid>
+  count="up" unit="1 格 = 1%" data-out="7.0" data-out-dur="0.4"></en-unit-grid>
 
 <!-- Beat 3 · distribution: T = 1 bars morph to T = 0.5; the dial turns with them. The axis fades in only after the waffle has left (no overlap mid-exit). -->
 <en-distribution id="dist" style="left: 340px; top: 30px;"
   width="1000" height="300" max="0.9" decimals="2" dur="0.8"
   labels='["A","B","C","D"]' classes='["sem-a","sem-b","sem-b","sem-b"]'
-  states='[[0.58,0.21,0.13,0.08],[0.83,0.11,0.04,0.02]]' at='[7.6, 9.0]'
+  states='[[0.58,0.21,0.13,0.08],[0.83,0.11,0.04,0.02]]' at='[7.6, 8.7]'
   param='{"name":"T","values":[1,0.5],"min":0.25,"max":2,"ticks":[0.25,0.5,1,2],"scale":"log","decimals":1}'
-  data-out="10.6" data-out-dur="0.4"></en-distribution>
+  data-out="10.0" data-out-dur="0.4"></en-distribution>
 
-<!-- Beat 4 · flow: nodes emerge from their source, then each arrow draws once both of its ends have landed (engine default), the unused branch dims. -->
-<en-flow id="pipeline" style="left: 190px; top: 110px;" width="1300" height="420">
-  <en-node id="n-z" x="0" y="178" at="10.9" dur="0.5">分數 <en-tex inline>z</en-tex></en-node>
-  <en-node id="n-t" x="271" y="178" at="11.3" dur="0.5" from="n-z">÷ <en-tex inline>T</en-tex></en-node>
-  <en-node id="n-s" x="487" y="178" at="11.7" dur="0.5" from="n-t">softmax</en-node>
-  <en-node id="n-p" x="815" y="178" at="12.1" dur="0.5" from="n-s" cls="sem-a">機率 <en-tex inline>p</en-tex></en-node>
-  <en-node id="n-sample" x="1120" y="60" at="12.4" dur="0.5" from="n-p">取樣</en-node>
-  <en-node id="n-argmax" x="1120" y="296" at="12.4" dur="0.5" from="n-p" dim-at="13.6">argmax</en-node>
-  <en-edge from="n-z" to="n-t" dur="0.35"/>
-  <en-edge from="n-t" to="n-s" dur="0.35"/>
-  <en-edge from="n-s" to="n-p" dur="0.35"/>
-  <en-edge from="n-p" to="n-sample" dur="0.4" cls="accent"/>
-  <en-edge from="n-p" to="n-argmax" dur="0.4" dim-at="13.6"/>
+<!-- Beat 4 · flow: causal left-to-right reveal (engine default timing): each node fades up in place, then its arrow draws from it to the next node, which appears when the arrow arrives. The fork draws both branches together, then shows both branch nodes; the unused branch dims. -->
+<en-flow id="pipeline" style="left: 190px; top: 110px;" width="1300" height="420" at="10.3" node-dur="0.3" edge-dur="0.3">
+  <en-node id="n-z" x="0" y="178">分數 <en-tex inline>z</en-tex></en-node>
+  <en-node id="n-t" x="271" y="178">÷ <en-tex inline>T</en-tex></en-node>
+  <en-node id="n-s" x="487" y="178">softmax</en-node>
+  <en-node id="n-p" x="815" y="178" cls="sem-a">機率 <en-tex inline>p</en-tex></en-node>
+  <en-node id="n-sample" x="1120" y="60">取樣</en-node>
+  <en-node id="n-argmax" x="1120" y="296" dim-at="13.8">argmax</en-node>
+  <en-edge from="n-z" to="n-t"/>
+  <en-edge from="n-t" to="n-s"/>
+  <en-edge from="n-s" to="n-p"/>
+  <en-edge from="n-p" to="n-sample" dur="0.35" cls="accent"/>
+  <en-edge from="n-p" to="n-argmax" dur="0.35" dim-at="13.8"/>
 </en-flow>

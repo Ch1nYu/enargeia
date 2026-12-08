@@ -246,8 +246,11 @@
     if (s.clip != null) st.clipPath = "inset(-10% " + round(s.clip * 100) + "% -10% 0)";
     if (s.draw != null) {
       var off = String(round(1 - s.draw));
+      // An arrowhead (.head) draws only once the shaft reaches it (last
+      // 20 % of the stroke), so the tip never shows ahead of the line.
+      var headOff = String(round(1 - clamp01((s.draw - 0.8) / 0.2)));
       Array.prototype.forEach.call(a.el.querySelectorAll("path,line,polyline,circle"), function (p) {
-        p.style.strokeDashoffset = off;
+        p.style.strokeDashoffset = p.classList.contains("head") ? headOff : off;
       });
     }
     if (a.dimAt != null) {

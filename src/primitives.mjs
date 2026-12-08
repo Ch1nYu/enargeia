@@ -6,7 +6,7 @@
 //   <en-derivation>  =-aligned KaTeX lines: wipe in, step back, highlight
 //   <en-unit-grid>   dot matrix / waffle bar with group colours and counters
 //   <en-distribution> bar chart that morphs between states (+ parameter dial)
-//   <en-flow>        nodes and arrows: emerge, draw, dim
+//   <en-flow>        nodes and arrows: causal left-to-right reveal, dim
 //
 // Authoring reference: docs/PRIMITIVES.md
 import { decodeEntities, renderTex } from "./math.mjs";
@@ -128,10 +128,12 @@ export function derivation(a, body) {
  * <en-unit-grid cols="10" cell="56" gap="16" shape="dot|square"
  *   groups='[{"n":7,"cls":"sem-a","label":"紅"},{"n":3,"cls":"sem-b","label":"藍"}]'
  *   at="0.2" stagger="0.06" cell-dur="0.45" in="rise|fade|emerge" from="#src"
- *   unit="1 格 = 1 顆" legend="below|none" break="none|group">
+ *   unit="1 格 = 1 顆" legend="below|none" break="none|group" count="static|up">
  * Cells sit on an exact integer grid (no jitter), coloured by group. Group
- * counters count up as their cells arrive; "emerge" grows every cell out of
- * `from` (default: the grid's own centre).
+ * counts show their final value (count="static", the default: a handful of
+ * dots never "counts 1 to 7"); count="up" opts in to a counter that runs
+ * while the cells arrive (useful for big waffles). "emerge" grows every cell
+ * out of `from` (default: the grid's own centre).
  */
 export function unitGrid(a) {
   a = withId(a, "grid", JSON.stringify(a));
@@ -147,6 +149,8 @@ export function unitGrid(a) {
   const kind = a.in ?? "rise";
   const shape = a.shape === "square" ? "square" : "dot";
   const breakGroups = a.break === "group";
+  const countMode = a.count ?? "static";
+  if (countMode !== "static" && countMode !== "up") throw new Error(`${where}: count must be "static" or "up"`);
   if (!Number.isInteger(cols) || cols < 1) throw new Error(`${where}: cols must be a positive integer`);
   const pitch = cell + gap;
   const cells = [];
@@ -195,7 +199,7 @@ export function unitGrid(a) {
   let legend = "";
   if ((a.legend ?? "below") !== "none") {
     // One row: each count sits centred under its own group. Otherwise a
-    // centred legend line. Counters count up while their cells arrive.
+    // centred legend line. Counts are static unless count="up".
     const oneRow = rows === 1;
     let first = 0;
     const items = groups.map((g, gi) => {
@@ -203,7 +207,10 @@ export function unitGrid(a) {
       const t1 = r3(stagger * Math.max(0, g.n - 1) + cellDur);
       const span = cells.filter((c) => c.gi === gi);
       first += g.n;
-      const counter = `<span class="en-num" data-num=${json({ from: 0, decimals: 0, keys: [{ at: t0, dur: t1, to: g.n }] })}>${g.n}</span>`;
+      const counter =
+        countMode === "up"
+          ? `<span class="en-num" data-num=${json({ from: 0, decimals: 0, keys: [{ at: t0, dur: t1, to: g.n }] })}>${g.n}</span>`
+          : `<span class="en-num">${g.n}</span>`;
       const pos = oneRow && span.length ? ` style="left:${Math.round((span[0].x + span[span.length - 1].x + cell) / 2) - 150}px;width:300px"` : "";
       return `<span class="label en-legend-item ${esc(g.cls ?? "")}"${pos}>${counter}${g.label ? ` ${esc(g.label)}` : ""}</span>`;
     });
@@ -315,15 +322,23 @@ ${axis}${bars.join("")}${dial}
 // --------------------------------------------------------------- flow ---
 
 /**
- * <en-flow width="1500" height="460">
- *   <en-node id="n1" x="0" y="180" w="220" h="70" at="0.4">Input</en-node>
- *   <en-node id="n2" x="420" y="60" w="220" h="70" at="1.4" from="n1" cls="sem-a">Left</en-node>
- *   <en-edge from="n1" to="n2" at="1.0" dur="0.5" dim-at="4"/>
+ * <en-flow width="1500" height="460" at="0.4" node-dur="0.4" edge-dur="0.4">
+ *   <en-node id="n1" x="0" y="180" w="220" h="70">Input</en-node>
+ *   <en-node id="n2" x="420" y="60" w="220" h="70" cls="sem-a">Left</en-node>
+ *   <en-edge from="n1" to="n2" dim-at="4"/>
  * </en-flow>
  * Nodes are text, never boxes. Edges are SVG strokes computed from the node
- * boxes (side to side, with a gap) and drawn with stroke-dashoffset.
- * A node with from="other" emerges out of that node; dim-at steps a node
- * back to soft ink and fades an edge to make room for the next idea.
+ * boxes (side to side, with a gap) and drawn with stroke-dashoffset from the
+ * source end to the target end.
+ *
+ * Default timing is causal (topological): a node with no incoming edge
+ * appears at the flow's `at`; an edge starts drawing when its source node
+ * has landed; a node appears when its last incoming arrow has arrived. So a
+ * chain reads strictly left to right (node, arrow, node, ...), and a fork
+ * draws all its branches together, then shows the branch nodes together.
+ * Nodes fade in place with a small lift (in="rise"); they never fly across
+ * their own arrow. Explicit at= on a node or edge still wins. dim-at steps a
+ * node back to soft ink and fades an edge to make room for the next idea.
  */
 export function flow(a, body) {
   a = withId(a, "flow", body);
@@ -331,6 +346,9 @@ export function flow(a, body) {
   const W = num(a, "width", 1500, where);
   const H = num(a, "height", 460, where);
   const GAP = num(a, "gap", 14, where);
+  const at0 = num(a, "at", 0, where);
+  const nodeDur = num(a, "node-dur", 0.4, where);
+  const edgeDur = num(a, "edge-dur", 0.4, where);
   const nodes = new Map();
   for (const { a: na, inner } of children(body, "en-node")) {
     if (!na.id) throw new Error(`${where}: every <en-node> needs an id`);
@@ -345,10 +363,46 @@ export function flow(a, body) {
       h: num(na, "h", 64, w),
     });
   }
+  const edges = children(body, "en-edge");
+  for (const { a: ea } of edges) {
+    if (!nodes.has(ea.from) || !nodes.has(ea.to)) throw new Error(`${where} edge ${ea.from}->${ea.to}: unknown node`);
+  }
+  // Causal timing (see above): resolved by depth-first search over the
+  // incoming edges, so it follows the graph, not the source order.
+  const incoming = new Map([...nodes.keys()].map((id) => [id, []]));
+  edges.forEach((e, k) => incoming.get(e.a.to).push(k));
+  const nodeTime = new Map();
+  const edgeTime = new Map();
+  const visiting = new Set();
+  const nodeAt = (id) => {
+    if (nodeTime.has(id)) return nodeTime.get(id);
+    const na = nodes.get(id).a;
+    const w = `${where} node ${id}`;
+    let t;
+    if (na.at != null && na.at !== "") t = num(na, "at", 0, w);
+    else {
+      if (visiting.has(id)) throw new Error(`${where}: edges form a cycle through node "${id}"; give one node an explicit at=`);
+      visiting.add(id);
+      const arrivals = incoming.get(id).map((k) => edgeAt(k) + edgeDurOf(k));
+      visiting.delete(id);
+      t = arrivals.length ? r3(Math.max(...arrivals)) : at0;
+    }
+    nodeTime.set(id, t);
+    return t;
+  };
+  const nodeDurOf = (id) => num(nodes.get(id).a, "dur", nodeDur, `${where} node ${id}`);
+  const edgeDurOf = (k) => num(edges[k].a, "dur", edgeDur, `${where} edge ${edges[k].a.from}->${edges[k].a.to}`);
+  const edgeAt = (k) => {
+    if (edgeTime.has(k)) return edgeTime.get(k);
+    const ea = edges[k].a;
+    const t = ea.at != null && ea.at !== "" ? num(ea, "at", 0, `${where} edge ${ea.from}->${ea.to}`) : r3(nodeAt(ea.from) + nodeDurOf(ea.from));
+    edgeTime.set(k, t);
+    return t;
+  };
   const html = [];
   for (const [id, nd] of nodes) {
     const na = nd.a;
-    const kind = na.in ?? (na.from ? "emerge" : "fade");
+    const kind = na.in ?? "rise";
     if (na.from && !nodes.has(na.from)) throw new Error(`${where}: node ${id} emerges from unknown node "${na.from}"`);
     const attrs = [
       `id="${esc(id)}"`,
@@ -356,8 +410,8 @@ export function flow(a, body) {
       "data-actor",
       `style="left:${nd.x}px;top:${nd.y}px;width:${nd.w}px;height:${nd.h}px"`,
       `data-in="${esc(kind)}"`,
-      `data-at="${num(na, "at", 0, id)}"`,
-      `data-dur="${num(na, "dur", 0.6, id)}"`,
+      `data-at="${nodeAt(id)}"`,
+      `data-dur="${nodeDurOf(id)}"`,
     ];
     if (na.from) attrs.push(`data-from="#${esc(na.from)}"`);
     if (na["dim-at"] != null) attrs.push(`data-dim-at="${num(na, "dim-at", 0, id)}"`);
@@ -367,10 +421,6 @@ export function flow(a, body) {
   // Ports: several arrows on one side of a node fan out from distinct
   // points (ordered by where they go) instead of sharing one start, so a
   // fork never draws two strokes on top of each other.
-  const edges = children(body, "en-edge");
-  for (const { a: ea } of edges) {
-    if (!nodes.has(ea.from) || !nodes.has(ea.to)) throw new Error(`${where} edge ${ea.from}->${ea.to}: unknown node`);
-  }
   const ports = new Map();
   const sides = new Map();
   edges.forEach(({ a: ea }, k) => {
@@ -393,12 +443,6 @@ export function flow(a, body) {
       ports.set(`${it.k}|${it.end}`, off);
     });
   }
-  // Node landing times: an arrow with no at= draws once both ends have
-  // landed, so an emerging node never flies along its own drawn arrow.
-  const landing = (id) => {
-    const na = nodes.get(id).a;
-    return num(na, "at", 0, id) + num(na, "dur", 0.6, id);
-  };
   for (const [k, { a: ea }] of edges.entries()) {
     const w = `${where} edge ${ea.from}->${ea.to}`;
     const A = nodes.get(ea.from);
@@ -415,8 +459,8 @@ export function flow(a, body) {
       // pair from the clearance rule (never from the collision rule).
       `data-bind="#${esc(ea.from)} #${esc(ea.to)}"`,
       `data-in="draw"`,
-      `data-at="${num(ea, "at", r3(Math.max(landing(ea.from), landing(ea.to))), w)}"`,
-      `data-dur="${num(ea, "dur", 0.5, w)}"`,
+      `data-at="${edgeAt(k)}"`,
+      `data-dur="${edgeDurOf(k)}"`,
     ];
     if (ea["dim-at"] != null) attrs.push(`data-dim-at="${num(ea, "dim-at", 0, w)}"`, `data-dim-mode="opacity"`, `data-dim-to="${num(ea, "dim-to", 0.25, w)}"`);
     if (ea.out != null) attrs.push(`data-out="${num(ea, "out", 0, w)}"`);
