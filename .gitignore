@@ -1,0 +1,23 @@
+# Dependencies & build caches
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Generated media & heavy renders
+renders/
+audio/
+shots/
+*.mp4
+*.mov
+*.webm
+*.wav
+*.m4a
+*.mp3
+
+# Local secrets & OS files
+.env
+.env.*
+.DS_Store
+Thumbs.db
