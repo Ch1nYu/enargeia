@@ -2,7 +2,7 @@
 // HyperFrames, Chrome, uvx/fonts) and probe whether headless Chrome can
 // start with its sandbox in this process context.
 import { spawnSync } from "node:child_process";
-import { hyperframesBin, hyperframesChromePath } from "./hyperframes.mjs";
+import { ensureChrome, hyperframesBin, hyperframesCacheDir, hyperframesChromePath, hyperframesEnv } from "./hyperframes.mjs";
 import { FAMILIES, findFontFile, hasUvx } from "./fonts.mjs";
 
 const MIN_NODE = [22, 19, 0]; // hyperframes@0.10.x engines: node >= 22.19.0
@@ -20,14 +20,14 @@ const cmpVer = (a, b) => {
 /** Try to start headless Chrome; returns "ok" | "needs-no-sandbox" | "fail". */
 export function probeChrome(chromePath) {
   const args = ["--headless", "--disable-gpu", "--dump-dom", "data:text/html,<p>enargeia</p>"];
-  const withSandbox = run(chromePath, args, { timeout: 45_000 });
+  const withSandbox = run(chromePath, args, { timeout: 45_000, env: hyperframesEnv() });
   if (withSandbox.ok && withSandbox.out.includes("enargeia")) return "ok";
   const noSandbox = run(chromePath, ["--no-sandbox", ...args], { timeout: 45_000 });
   if (noSandbox.ok && noSandbox.out.includes("enargeia")) return "needs-no-sandbox";
   return "fail";
 }
 
-export function doctor({ probe = true } = {}) {
+export async function doctor({ probe = true } = {}) {
   const checks = [];
   const add = (name, status, detail, hint, required = true) => checks.push({ name, status, detail, hint, required });
 
@@ -62,9 +62,29 @@ export function doctor({ probe = true } = {}) {
     hf ? null : "run `npm install` in the enargeia folder",
   );
 
-  const chrome = hf ? hyperframesChromePath() : null;
+  const cache = hyperframesCacheDir();
+  add(
+    "hf-cache",
+    "ok",
+    cache.dir
+      ? `${cache.dir} (${cache.source === "env" ? "HYPERFRAMES_CACHE_DIR" : "enargeia default, clean ACL; HyperFrames' ~/.cache is not used"})`
+      : "HyperFrames default (~/.cache/hyperframes)",
+    null,
+    false,
+  );
+
+  let chrome = null;
+  if (hf) {
+    // With probing on, make sure Chrome exists in the active cache (copied
+    // from HyperFrames' legacy cache when possible, else downloaded once).
+    if (probe) {
+      const ensured = await ensureChrome();
+      chrome = ensured.path;
+      if (ensured.action === "copied") add("chrome-seed", "ok", ensured.note, null, false);
+    } else chrome = hyperframesChromePath();
+  }
   if (!chrome) {
-    add("chrome", "fail", "not downloaded", "run `npx hyperframes browser ensure`");
+    add("chrome", "fail", "not downloaded", "run `node bin/enargeia.mjs doctor` (downloads Chrome into the cache above)");
   } else if (!probe) {
     add("chrome", "ok", chrome, null);
   } else {
@@ -78,7 +98,7 @@ export function doctor({ probe = true } = {}) {
         `${chrome} (starts only with --no-sandbox in this process context)`,
         set
           ? null
-          : "keep the sandbox: set HYPERFRAMES_CACHE_DIR to a folder outside %USERPROFILE%\\.cache and run `npx hyperframes browser ensure`; or set HYPERFRAMES_CHROME_SANDBOX=0 (docs/PHASE0-SMOKE.md)",
+          : "keep the sandbox: point HYPERFRAMES_CACHE_DIR at a folder without extra inherited ACEs (or unset it to use the enargeia default), then rerun doctor; or set HYPERFRAMES_CHROME_SANDBOX=0 (docs/PHASE0-SMOKE.md)",
         false,
       );
     } else add("chrome", "fail", `${chrome} (cannot start)`, "run `npx hyperframes browser ensure --force`");

@@ -113,8 +113,12 @@ html, body {
 }
 .label { font-family: var(--font-label); font-size: var(--fs-label); color: var(--ink-soft); white-space: nowrap; }
 .var { font-style: italic; }
-.sem-a { color: var(--sem-a); }
-.sem-b { color: var(--sem-b); }
+/* Semantic colours step back with their dimmed ancestor (--dim, 0..1). */
+.sem-a { color: color-mix(in srgb, var(--ink-soft) calc(var(--dim, 0) * 100%), var(--sem-a)); }
+.sem-b { color: color-mix(in srgb, var(--ink-soft) calc(var(--dim, 0) * 100%), var(--sem-b)); }
+.soft { color: var(--ink-soft); }
+.change { color: var(--change); }
+.accent { color: var(--accent); }
 .is-error { color: var(--error); }
 
 /* Highlighter stroke behind a key result; --p (0..1) is set by the runtime. */
@@ -185,3 +189,97 @@ svg.draw path, svg.draw line { fill: none; stroke: var(--ink-soft); stroke-width
 .center { left: 0; right: 0; text-align: center; }
 .en-stage [data-in], .en-stage [data-track] { will-change: transform, opacity; transform-origin: 50% 50%; }
 .marks [data-in] { position: relative; }
+
+/* ===================================================== math (KaTeX) ==== */
+/* Formulas are pre-rendered at build time; size follows the host element
+   (.hero / .formula / .label), never KaTeX's 1.21em default. */
+.en-tex { display: inline-block; white-space: nowrap; }
+.en-tex .katex { font-size: 1em; line-height: 1.2; }
+.en-tex .hl, .en-derivation .hl { display: inline; padding: 0; background-position: 0 85%; background-size: calc(var(--p, 0) * 100%) 0.42em; }
+.hero .en-tex, .formula .en-tex { vertical-align: baseline; }
+
+/* ======================================================== primitives === */
+.en-stage > .en-prim { position: absolute; }
+.en-prim [data-in] { position: absolute; }
+
+/* derivation: one CSS grid, rows share the column widths (subgrid), so the
+   "=" of every line starts on the same x. */
+.en-derivation {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  row-gap: 0.5em;
+  font-family: var(--font-title);
+  color: var(--ink);
+  white-space: nowrap;
+}
+.en-derivation > .en-drow {
+  position: relative;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+}
+.en-derivation .en-dl { justify-self: end; }
+.en-derivation .en-dr { justify-self: start; }
+
+/* unit grid: exact integer pixel grid; no jitter, no outlines. */
+.en-unit-grid .en-cells { position: relative; }
+.en-cell { display: block; }
+.en-cell--dot { border-radius: 50%; }
+.en-cell--square { border-radius: 4px; }
+.en-cell.sem-a, .en-legend .en-key.sem-a { background: var(--sem-a); }
+.en-cell.sem-b { background: var(--sem-b); }
+.en-cell.accent { background: var(--accent); }
+.en-cell.soft { background: var(--rule); }
+.en-anchor { position: absolute; width: 0; height: 0; }
+.en-unit-grid .en-legend {
+  position: relative;
+  display: flex;
+  gap: 48px;
+  margin-top: 28px;
+  align-items: center;
+}
+.en-unit-grid .en-legend { justify-content: center; flex-wrap: wrap; }
+.en-unit-grid .en-legend--under { display: block; height: 44px; }
+.en-legend--under .en-legend-item { position: absolute; top: 0; text-align: center; }
+.en-legend--under .en-legend-unit { position: absolute; top: 52px; left: 0; right: 0; text-align: center; }
+.en-legend-item, .en-legend-unit { position: relative; white-space: nowrap; line-height: 44px; }
+.en-legend .en-key { display: inline-block; width: 24px; height: 24px; margin-right: 12px; background: var(--ink-soft); vertical-align: -3px; }
+.en-legend .en-key.sem-b { background: var(--sem-b); }
+.en-legend .en-key.accent { background: var(--accent); }
+.en-num { font-variant-numeric: tabular-nums; }
+
+/* distribution: bars scale from their baseline. */
+.en-distribution .en-bar { display: block; }
+.en-stage .en-distribution .en-bar { transform-origin: 50% 100%; }
+.en-bar.sem-a { background: var(--sem-a); }
+.en-bar.sem-b { background: var(--sem-b); }
+.en-bar.accent { background: var(--accent); }
+.en-bar.soft { background: var(--rule); }
+.en-axis, .en-dial-track { position: absolute; height: 3px; background: var(--ink-soft); }
+.en-bar-value, .en-bar-label { position: absolute; text-align: center; line-height: 44px; color: var(--ink); }
+.en-bar-label { color: var(--ink-soft); }
+.en-tick { position: absolute; width: 3px; height: 19px; background: var(--ink-soft); }
+.en-tick-label { position: absolute; width: 100px; text-align: center; font-family: var(--font-label); font-size: var(--fs-meta); color: var(--ink-soft); }
+.en-knob { border-radius: 50%; background: var(--change); }
+.en-dial-value { position: absolute; color: var(--ink); white-space: nowrap; line-height: 48px; }
+
+/* flow: nodes are words, edges are strokes. No boxes. */
+.en-flow .en-node {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-label);
+  font-size: var(--fs-node, 40px);
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.en-flow .en-node.sem-a { color: color-mix(in srgb, var(--ink-soft) calc(var(--dim, 0) * 100%), var(--sem-a)); }
+.en-flow .en-node.sem-b { color: color-mix(in srgb, var(--ink-soft) calc(var(--dim, 0) * 100%), var(--sem-b)); }
+.en-flow svg.en-edge { left: 0; top: 0; overflow: visible; color: var(--ink-soft); pointer-events: none; }
+.en-edge path { fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.en-edge.sem-a { color: var(--sem-a); }
+.en-edge.sem-b { color: var(--sem-b); }
+.en-edge.accent { color: var(--accent); }
+.en-derivation.center { justify-content: center; }

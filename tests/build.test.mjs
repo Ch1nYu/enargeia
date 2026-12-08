@@ -29,7 +29,7 @@ for (const theme of ["paper", "obsidian"]) {
     assert.doesNotMatch(html, /@import/);
     // Composition root contract for HyperFrames.
     assert.match(html, /data-composition-id="main"/);
-    assert.match(html, /data-duration="8.4"/);
+    assert.match(html, /data-duration="9.6"/);
     assert.match(html, /data-no-timeline/);
     // Film + shell runtime and the standalone chrome are inlined.
     assert.ok(html.includes("window.seek = seek"));
@@ -37,6 +37,13 @@ for (const theme of ["paper", "obsidian"]) {
     assert.ok(html.includes('class="en-chrome"'));
     // UTF-8 Chinese survives the round trip.
     assert.ok(html.includes("一袋糖果有多「混」？"));
+    // Math is static KaTeX HTML: no KaTeX script, no CDN, no unexpanded tags.
+    assert.ok(html.includes('class="katex"'), "KaTeX HTML is inlined");
+    assert.doesNotMatch(html, /katex(?:\.min)?\.js|renderMathInElement|cdn\.jsdelivr|unpkg/);
+    assert.doesNotMatch(html, /<en-(?:tex|derivation|line|unit-grid|distribution|flow|node|edge)/);
+    assert.doesNotMatch(html, /url\(fonts\//, "no relative KaTeX font URLs");
+    assert.match(html, /@font-face \{ font-family: "KaTeX_Main"; src: url\(data:font\/woff2;base64,/);
+    assert.ok(!html.includes('"KaTeX_Fraktur"'), "unused KaTeX families are pruned");
   });
 
   test(`${theme}: HyperFrames composition ships the film runtime only`, () => {
@@ -86,14 +93,21 @@ test("embedded scene data matches the normalised scene.json", () => {
 });
 
 test("smoke numbers are recomputed, not trusted", () => {
-  // Fixture claims 7 red / 3 blue -> Gini = 1 - (0.7^2 + 0.3^2) = 0.42.
+  // Fixture claims 7 red / 3 blue -> Gini = 1 - (0.7^2 + 0.3^2) = 1 - 0.58 = 0.42.
   const p = [7 / 10, 3 / 10];
-  const gini = 1 - p.reduce((s, x) => s + x * x, 0);
+  const sumSq = p.reduce((s, x) => s + x * x, 0);
+  const gini = 1 - sumSq;
+  assert.equal(sumSq.toFixed(2), "0.58");
   assert.equal(gini.toFixed(2), "0.42");
   const sceneHtml = readFileSync(path.join(SMOKE, "scene.html"), "utf8");
-  assert.equal((sceneHtml.match(/class="mark sem-a"/g) || []).length, 7);
-  assert.equal((sceneHtml.match(/class="mark sem-b"/g) || []).length, 3);
-  assert.ok(sceneHtml.includes(">0.42<"));
+  const groups = JSON.parse(/groups='([^']+)'/.exec(sceneHtml)[1]);
+  assert.deepEqual(groups.map((g) => [g.n, g.cls]), [[7, "sem-a"], [3, "sem-b"]]);
+  assert.ok(sceneHtml.includes(String.raw`\sema{0.7}^{2} + \semb{0.3}^{2}`));
+  assert.ok(sceneHtml.includes(String.raw`1 - 0.58 = \hl{0.42}`));
+  // The built film shows exactly 7 + 3 cells.
+  const html = read(built.paper.outFile);
+  assert.equal((html.match(/class="en-cell en-cell--dot sem-a"/g) || []).length, 7);
+  assert.equal((html.match(/class="en-cell en-cell--dot sem-b"/g) || []).length, 3);
 });
 
 test("scene validation lists every problem", () => {

@@ -1,6 +1,6 @@
 {
   "name": "enargeia",
-  "version": "0.1.0-alpha.0",
+  "version": "0.2.0-alpha.0",
   "description": "Cue-synced animated explainer engine: seekable offline HTML films with deterministic window.seek(t), rendered to MP4 via HyperFrames.",
   "license": "MIT",
   "type": "module",
@@ -11,7 +11,8 @@
     "bin/",
     "src/",
     "runtime/",
-    "themes/"
+    "themes/",
+    "NOTICE"
   ],
   "engines": {
     "node": ">=22.19.0"
@@ -22,12 +23,17 @@
     "doctor": "node bin/enargeia.mjs doctor",
     "build:smoke": "node bin/enargeia.mjs build fixtures/smoke --theme all",
     "check:smoke": "node bin/enargeia.mjs check fixtures/smoke --theme all",
-    "render:smoke": "node bin/enargeia.mjs render fixtures/smoke --theme all --quality draft"
+    "audit:smoke": "node bin/enargeia.mjs audit fixtures/smoke --theme all",
+    "shots:smoke": "node bin/enargeia.mjs shots fixtures/smoke --theme all",
+    "render:smoke": "node bin/enargeia.mjs render fixtures/smoke --theme all --quality draft",
+    "build:primitives": "node bin/enargeia.mjs build fixtures/primitives --theme all",
+    "check:primitives": "node bin/enargeia.mjs check fixtures/primitives --theme all",
+    "audit:primitives": "node bin/enargeia.mjs audit fixtures/primitives --theme all",
+    "shots:primitives": "node bin/enargeia.mjs shots fixtures/primitives --theme all"
   },
   "dependencies": {
-    "hyperframes": "0.10.23"
-  },
-  "devDependencies": {
+    "hyperframes": "0.10.23",
+    "katex": "0.19.1",
     "puppeteer-core": "25.19.0"
   }
 }

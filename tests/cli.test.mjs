@@ -12,7 +12,7 @@ const run = (...args) =>
 test("--help lists every command", () => {
   const r = run("--help");
   assert.equal(r.status, 0, r.stderr);
-  for (const word of ["doctor", "build <projectDir>", "--theme paper|obsidian", "check", "render"]) {
+  for (const word of ["doctor", "build <projectDir>", "--theme paper|obsidian", "check", "audit <projectDir>", "shots <projectDir>", "3x4", "render"]) {
     assert.ok(r.stdout.includes(word), `help mentions ${word}`);
   }
 });
@@ -35,12 +35,15 @@ test("doctor --json reports node, ffmpeg, hyperframes and chrome", () => {
   const r = run("doctor", "--json", "--no-probe");
   const report = JSON.parse(r.stdout);
   const byName = Object.fromEntries(report.checks.map((c) => [c.name, c]));
-  for (const name of ["node", "python", "ffmpeg", "ffprobe", "hyperframes", "chrome"]) {
+  for (const name of ["node", "python", "ffmpeg", "ffprobe", "hyperframes", "hf-cache", "chrome"]) {
     assert.ok(byName[name], `doctor checks ${name}`);
   }
   assert.equal(byName.node.status, "ok");
   assert.equal(byName.hyperframes.status, "ok");
   assert.match(byName.hyperframes.detail, /v0\.10\./);
+  if (process.platform === "win32" && !process.env.HYPERFRAMES_CACHE_DIR) {
+    assert.match(byName["hf-cache"].detail, /\.enargeia\\hyperframes \(enargeia default/);
+  }
   assert.equal(r.status, report.ok ? 0 : 1);
 });
 
@@ -63,3 +66,14 @@ test("build rejects a project without scene.json", () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /missing .*scene\.json/);
 });
+
+test(
+  "doctor starts Chrome with its sandbox from the default cache (no env vars needed)",
+  { skip: process.platform !== "win32" || process.env.HYPERFRAMES_CACHE_DIR || process.env.HYPERFRAMES_CHROME_SANDBOX ? "Windows default-cache check only" : false, timeout: 300_000 },
+  () => {
+    const r = spawnSync(process.execPath, [CLI, "doctor", "--json"], { encoding: "utf8", windowsHide: true, timeout: 280_000 });
+    const byName = Object.fromEntries(JSON.parse(r.stdout).checks.map((c) => [c.name, c]));
+    assert.equal(byName.chrome.status, "ok");
+    assert.match(byName.chrome.detail, /[\\/]\.enargeia[\\/]hyperframes[\\/].*\(sandbox ok\)$/);
+  },
+);

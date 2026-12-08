@@ -21,32 +21,38 @@ Enargeia builds on lessons learned in `C:\active\proj\explainer-lab` (`EXPLAINER
 
 ## Status
 
-`v0.1.0-alpha` — Phase 0 (core skeleton + HyperFrames `0.10.23` Windows smoke test) done 2026-12-08.
-See [`docs/ARCHITECTURE-PLAN.md`](docs/ARCHITECTURE-PLAN.md) for the roadmap and [`docs/RESEARCH-2026-12.md`](docs/RESEARCH-2026-12.md) for the reference teardown and open-source benchmark.
+`v0.2.0-alpha` — Phase 1 (2026-12-08): offline KaTeX math, four core primitives (`derivation`, `unit-grid`, `distribution`, `flow`), `enargeia audit` / `enargeia shots`, and a clean default HyperFrames cache on Windows. Phase 0 (skeleton + HyperFrames `0.10.23` Windows smoke test) is done.
+See [`docs/ARCHITECTURE-PLAN.md`](docs/ARCHITECTURE-PLAN.md) for the roadmap, [`docs/PHASE1.md`](docs/PHASE1.md) for Phase 1 results, and [`docs/PRIMITIVES.md`](docs/PRIMITIVES.md) for authoring.
 
-## Quickstart (Phase 0)
+## Quickstart
 
 ```powershell
 npm install
-node bin/enargeia.mjs doctor
-node bin/enargeia.mjs build fixtures/smoke --theme all   # dist/<theme>/index.html = offline player
-node bin/enargeia.mjs check fixtures/smoke --theme all   # HyperFrames gate
+node bin/enargeia.mjs doctor                                # chrome line should read (sandbox ok)
+node bin/enargeia.mjs build fixtures/primitives --theme all # dist/<theme>/index.html = offline player
+node bin/enargeia.mjs audit fixtures/primitives --theme all # checks/audit-report.md, exit 1 on error
+node bin/enargeia.mjs shots fixtures/primitives --theme all # shots/<theme>/sheet-01.jpg (3x4)
+node bin/enargeia.mjs check fixtures/primitives --theme all # HyperFrames gate
 node bin/enargeia.mjs render fixtures/smoke --theme paper --quality draft
 npm test
 ```
 
-Open `fixtures/smoke/dist/paper/index.html` in a browser: Space play/pause, ←/→ ±1 s, `,`/`.` ±1 frame, `[`/`]` or 1–9 chapter jump, drag the bar. Automation calls `window.seek(t)`. Windows notes and HyperFrames findings: [`docs/PHASE0-SMOKE.md`](docs/PHASE0-SMOKE.md).
+Open `fixtures/primitives/dist/paper/index.html` (or `obsidian`) in a browser. Keys: Space play/pause, ←/→ ±1 s, `,`/`.` ±1 frame, `[`/`]` or 1–9 chapter jump, drag the bar to scrub. Automation calls `window.seek(t)`.
+
+On Windows, HyperFrames' Chrome lives in `%USERPROFILE%\.enargeia\hyperframes` unless you set `HYPERFRAMES_CACHE_DIR`: `%USERPROFILE%\.cache` can carry ACEs that crash Chrome's sandbox (docs/PHASE0-SMOKE.md §3.1). enargeia never changes ACLs.
 
 | Path | Purpose |
 | :--- | :--- |
-| `bin/enargeia.mjs` | CLI: `doctor`, `build`, `check`, `render` |
-| `src/` | build pipeline, font subsetting, HyperFrames wrapper, doctor |
-| `runtime/film.{js,css}` | deterministic `window.seek(t)` engine, HUD, captions, footnotes, motion primitives |
+| `bin/enargeia.mjs` | CLI: `doctor`, `build`, `check`, `audit`, `shots`, `render` |
+| `src/build.mjs`, `src/math.mjs`, `src/primitives.mjs` | build pipeline, build-time KaTeX, primitive expansion |
+| `src/audit.mjs`, `src/shots.mjs`, `src/timeline.mjs` | seek-time audit, 3×4 contact sheets, sampling plans |
+| `src/hyperframes.mjs`, `src/doctor.mjs`, `src/browser.mjs`, `src/fonts.mjs` | HyperFrames wrapper + clean cache, toolchain doctor, Chrome driver, font subsetting |
+| `runtime/film.{js,css}` | deterministic `window.seek(t)` engine, HUD, captions, footnotes, motion + primitive styles |
 | `runtime/shell.{js,css}` | standalone player (rAF clock, keys, scrubber); never shipped to HyperFrames |
 | `themes/paper.css`, `themes/obsidian.css` | dual editorial design tokens |
-| `fixtures/smoke/` | 3-beat 8.4 s reference scene |
-| `tests/` | `node --test` suite (CLI, build, seek determinism, layout zones, playback, HyperFrames check) |
+| `fixtures/smoke/`, `fixtures/primitives/` | 9.6 s Gini derivation; 15 s softmax-temperature tour of all four primitives |
+| `tests/` | `node --test` suite |
 
 ## License
 
-MIT.
+MIT. Third-party components and the LGPL-3.0 `sharp` binaries pulled in by HyperFrames are listed in [`NOTICE`](NOTICE).

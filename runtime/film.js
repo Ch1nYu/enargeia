@@ -18,7 +18,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "0.1.0";
+  var VERSION = "0.2.0";
   var dataEl = document.getElementById("en-data");
   var DATA = JSON.parse(dataEl ? dataEl.textContent : "{}");
   var DURATION = Math.max(0.001, Number(DATA.duration) || 0.001);
@@ -117,6 +117,10 @@
         outDur: num(el, "data-out-dur", 0.4),
         dimAt: num(el, "data-dim-at", null),
         dimDur: num(el, "data-dim-dur", 0.6),
+        dimMode: el.getAttribute("data-dim-mode") || "color",
+        dimTo: num(el, "data-dim-to", 0.3),
+        sx: num(el, "data-sx", 1),
+        sy: num(el, "data-sy", 1),
         track: track
       };
     }
@@ -124,10 +128,30 @@
   var highlights = Array.prototype.map.call(stage.querySelectorAll("[data-hl-at]"), function (el) {
     return { el: el, at: num(el, "data-hl-at", 0), dur: num(el, "data-hl-dur", 0.5) };
   });
+  // Counters: data-num='{"from":0,"decimals":2,"keys":[{"at":1,"dur":0.6,"to":0.7}]}'
+  var counters = [];
+  Array.prototype.forEach.call(stage.querySelectorAll("[data-num]"), function (el) {
+    try {
+      var spec = JSON.parse(el.getAttribute("data-num"));
+      var keys = (spec.keys || []).slice().sort(function (p, q) { return p.at - q.at; });
+      counters.push({ el: el, from: Number(spec.from) || 0, decimals: spec.decimals == null ? 0 : spec.decimals, keys: keys });
+    } catch (err) {
+      console.error("[enargeia] bad data-num JSON on", el, err);
+    }
+  });
+  function counterValue(c, t) {
+    var v = c.from;
+    for (var i = 0; i < c.keys.length; i++) {
+      var k = c.keys[i];
+      if (t < k.at) break;
+      v = lerp(v, Number(k.to), progress(t, k.at, k.dur == null ? 0.6 : k.dur));
+    }
+    return v;
+  }
 
   function entryState(a, t, depth) {
     var p = progress(t, a.at, a.dur);
-    var s = { x: 0, y: 0, scale: 1, opacity: 1, clip: null, draw: null };
+    var s = { x: 0, y: 0, scale: 1, sx: a.sx, sy: a.sy, opacity: 1, clip: null, draw: null };
     switch (a.kind) {
       case "emerge": {
         var dx = 0, dy = 0;
@@ -149,6 +173,7 @@
       }
       case "rise": s.y = lerp(24, 0, p); s.opacity = p; break;
       case "fade": s.opacity = p; break;
+      case "grow": s.sy = lerp(0, a.sy, p); s.opacity = t >= a.at ? 1 : 0; break;
       case "wipe": s.opacity = t >= a.at ? 1 : 0; s.clip = 1 - p; break;
       case "draw": s.opacity = t >= a.at ? 1 : 0; s.draw = p; break;
       default: break; // "none": visible from t=0
@@ -170,9 +195,13 @@
       if (to.x != null) s.x = lerp(s.x, to.x, p);
       if (to.y != null) s.y = lerp(s.y, to.y, p);
       if (to.scale != null) s.scale = lerp(s.scale, to.scale, p);
+      if (to.sx != null) s.sx = lerp(s.sx, to.sx, p);
+      if (to.sy != null) s.sy = lerp(s.sy, to.sy, p);
       if (to.opacity != null) s.opacity = lerp(s.opacity, to.opacity, p);
     }
     if (a.out != null) s.opacity *= 1 - progress(t, a.out, a.outDur);
+    s.dim = a.dimAt != null ? progress(t, a.dimAt, a.dimDur) : 0;
+    if (a.dimMode === "opacity") s.opacity *= lerp(1, a.dimTo, s.dim);
     return s;
   }
 
@@ -180,7 +209,8 @@
     var s = stateAt(a, t, 0);
     var st = a.el.style;
     st.opacity = String(round(s.opacity));
-    st.transform = "translate(" + round(s.x) + "px, " + round(s.y) + "px) scale(" + round(s.scale) + ")";
+    var scale = s.sx === 1 && s.sy === 1 ? round(s.scale) : round(s.scale * s.sx) + ", " + round(s.scale * s.sy);
+    st.transform = "translate(" + round(s.x) + "px, " + round(s.y) + "px) scale(" + scale + ")";
     st.visibility = s.opacity <= 0.001 ? "hidden" : "visible";
     if (s.clip != null) st.clipPath = "inset(-10% " + round(s.clip * 100) + "% -10% 0)";
     if (s.draw != null) {
@@ -190,8 +220,11 @@
       });
     }
     if (a.dimAt != null) {
-      var d = progress(t, a.dimAt, a.dimDur);
-      st.color = d > 0 ? "color-mix(in srgb, var(--ink-soft) " + round(d * 100) + "%, var(--ink))" : "";
+      // --dim (0..1) lets nested semantic colours step back too (film.css).
+      st.setProperty("--dim", String(round(s.dim)));
+      if (a.dimMode === "color") {
+        st.color = s.dim > 0 ? "color-mix(in srgb, var(--ink-soft) " + round(s.dim * 100) + "%, var(--ink))" : "";
+      }
     }
   }
 
@@ -306,6 +339,9 @@
     for (var i = 0; i < actors.length; i++) renderActor(actors[i], t);
     for (var j = 0; j < highlights.length; j++) {
       highlights[j].el.style.setProperty("--p", String(round(progress(t, highlights[j].at, highlights[j].dur))));
+    }
+    for (var c = 0; c < counters.length; c++) {
+      setText(counters[c].el, counterValue(counters[c], t).toFixed(counters[c].decimals));
     }
     renderHud(t);
     document.documentElement.setAttribute("data-en-time", t.toFixed(3));

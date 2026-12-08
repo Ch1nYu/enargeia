@@ -3,9 +3,9 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { buildSmoke, launchChrome, openFilm, serializeState } from "./helpers.mjs";
+import { buildSmoke, launchChrome, openFilm, serializeState, statesAt } from "./helpers.mjs";
 
-const SAMPLES = [0, 0.3, 1.0, 1.55, 2.8, 3.35, 4.2, 5.6, 5.95, 6.4, 7.15, 8.4];
+const SAMPLES = [0, 0.3, 1.0, 1.55, 2.8, 3.35, 4.2, 5.6, 5.95, 6.4, 7.15, 8.4, 9.6];
 let built;
 let browser;
 
@@ -16,17 +16,6 @@ before(async () => {
 after(async () => {
   await browser?.close();
 });
-
-async function statesAt(page, times) {
-  const out = {};
-  for (const t of times) {
-    out[t] = await page.evaluate((tt, fn) => {
-      window.seek(tt);
-      return new Function(`return (${fn})()`)();
-    }, t, serializeState.toString());
-  }
-  return out;
-}
 
 // Deterministic shuffle (mulberry32), so failures are reproducible.
 function shuffled(list, seed) {
@@ -70,7 +59,7 @@ for (const theme of ["paper", "obsidian"]) {
     }
     // seek clamps and survives garbage input.
     assert.equal(await page.evaluate(() => window.seek(-5)), 0);
-    assert.equal(await page.evaluate(() => window.seek(99)), 8.4);
+    assert.equal(await page.evaluate(() => window.seek(99)), 9.6);
     assert.equal(await page.evaluate(() => window.seek("nope")), 0);
     assert.deepEqual(errors, []);
     await page.close();
@@ -104,7 +93,7 @@ for (const theme of ["paper", "obsidian"]) {
           }
           return true;
         };
-        const stageItems = [...document.querySelectorAll(".en-stage > *")]
+        const stageItems = [...document.querySelectorAll(".en-stage > *, .en-cell, .en-drow")]
           .filter(visible)
           .map((el) => {
             const b = el.getBoundingClientRect();
@@ -115,7 +104,7 @@ for (const theme of ["paper", "obsidian"]) {
           return cs.boxShadow !== "none" || (parseFloat(cs.borderTopWidth) > 0 && cs.borderTopStyle !== "none");
         }).map((el) => el.className);
         const sizes = [...document.querySelectorAll(".en-root *")]
-          .filter((el) => el.childNodes.length && [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()))
+          .filter((el) => el.childNodes.length && [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.replace(/[\s\u200b]/g, "")))
           .filter(visible)
           .map((el) => ({ cls: String(el.className.baseVal ?? el.className), size: parseFloat(getComputedStyle(el).fontSize), tag: el.tagName }));
         const caption = document.querySelector(".en-caption");
@@ -192,7 +181,7 @@ for (const theme of ["paper", "obsidian"]) {
     assert.match(s1.footnote, /Breiman/);
     assert.equal(s1.caption, "吉尼不純度衡量混雜程度");
 
-    const s2 = await look(8.4);
+    const s2 = await look(9.6);
     assert.deepEqual(s2.dots, ["done", "done", "current"]);
     assert.equal(s2.title, "代入比例");
     assert.equal(s2.caption, "代入比例，得到 0.42");
@@ -230,7 +219,7 @@ for (const theme of ["paper", "obsidian"]) {
     assert.equal(await keyTime("["), 2.8);
     assert.equal(await keyTime("1"), 0);
     assert.equal(await keyTime("3"), 5.6);
-    assert.equal(await keyTime("End"), 8.4);
+    assert.equal(await keyTime("End"), 9.6);
     assert.equal(await keyTime("Home"), 0);
 
     // Drag the scrubber to the middle: lands near duration / 2.
@@ -244,13 +233,13 @@ for (const theme of ["paper", "obsidian"]) {
     await page.mouse.move(box.x + box.w * 0.5, box.y, { steps: 4 });
     await page.mouse.up();
     const t = await page.evaluate(() => window.__enargeia.getTime());
-    assert.ok(Math.abs(t - 4.2) < 0.15, `scrubbed to ${t}`);
+    assert.ok(Math.abs(t - 4.8) < 0.15, `scrubbed to ${t}`);
 
     // Playing to the end stops there.
-    await page.evaluate(() => { window.seek(8.2); window.__enargeia.play(); });
+    await page.evaluate(() => { window.seek(9.4); window.__enargeia.play(); });
     await new Promise((r) => setTimeout(r, 600));
     const end = await page.evaluate(() => ({ p: window.__enargeia.isPlaying(), t: window.__enargeia.getTime() }));
-    assert.deepEqual(end, { p: false, t: 8.4 });
+    assert.deepEqual(end, { p: false, t: 9.6 });
     await page.close();
   });
 }

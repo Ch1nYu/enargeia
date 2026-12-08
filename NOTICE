@@ -1,0 +1,54 @@
+enargeia
+Copyright (c) 2026 Ch1nYu
+Licensed under the MIT License (see package.json "license").
+
+This repository contains only enargeia's own source code. It does not
+vendor, copy or modify any third-party code, fonts or binaries. The
+components below are installed by npm as dependencies, or read from the
+local system at build time, and keep their own licenses.
+
+Direct runtime dependencies
+---------------------------
+- hyperframes 0.10.23 (Apache-2.0) - HyperFrames CLI: check, snapshot, render.
+  https://github.com/heygen-com/hyperframes
+- katex 0.19.1 (MIT) - math typesetting at build time. Built films embed
+  KaTeX CSS rules and subsets of the KaTeX fonts (MIT) as data URIs.
+  https://github.com/KaTeX/KaTeX
+- puppeteer-core 25.19.0 (Apache-2.0) - drives HyperFrames' headless Chrome
+  for `enargeia audit` and `enargeia shots`.
+  https://github.com/puppeteer/puppeteer
+
+LGPL-3.0-or-later binaries (pulled in indirectly by hyperframes)
+-----------------------------------------------------------------
+hyperframes depends on sharp (Apache-2.0), which installs prebuilt
+platform packages that bundle libvips and are licensed
+LGPL-3.0-or-later:
+
+  @img/sharp-libvips-*            LGPL-3.0-or-later
+  @img/sharp-win32-*              Apache-2.0 AND LGPL-3.0-or-later
+  @img/sharp-wasm32               Apache-2.0 AND LGPL-3.0-or-later AND MIT
+
+These binaries are separate libraries that npm installs into
+node_modules and that hyperframes loads dynamically at run time.
+enargeia does not link them statically, does not modify them and does
+not redistribute them in this repository, so the LGPL does not extend to
+enargeia's MIT-licensed code. If you redistribute a bundle that includes
+node_modules (for example an installer or a container image), you are
+redistributing those LGPL components and must meet LGPL-3.0 terms for
+them (license text, source or a written offer for libvips, and the
+ability for users to replace the library).
+libvips source: https://github.com/libvips/libvips
+sharp-libvips build scripts: https://github.com/lovell/sharp-libvips
+
+Fonts used at build time (not in this repository)
+-------------------------------------------------
+- Noto Serif TC / Noto Sans TC (SIL Open Font License 1.1), read from the
+  local system font folder. `enargeia build` embeds subsets of them in the
+  generated films (dist/). Subsets of OFL fonts may be embedded in
+  documents; the fonts must not be sold on their own.
+- fontTools (MIT), run through `uvx` at build time for subsetting.
+
+Generated files
+---------------
+Films, audit reports, contact sheets and renders (dist/, checks/, shots/,
+renders/) are build output and are not committed.

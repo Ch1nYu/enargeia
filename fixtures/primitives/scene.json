@@ -1,0 +1,65 @@
+{
+  "title": "Enargeia primitives · softmax temperature",
+  "lang": "zh-Hant",
+  "duration": 15.0,
+  "fps": 30,
+  "hud": {
+    "style": "check"
+  },
+  "chapters": [
+    {
+      "label": "01 DERIVATION",
+      "start": 0
+    },
+    {
+      "label": "02 UNIT GRID",
+      "start": 3.6
+    },
+    {
+      "label": "03 DISTRIBUTION",
+      "start": 7.0
+    },
+    {
+      "label": "04 FLOW",
+      "start": 10.6
+    }
+  ],
+  "beats": [
+    {
+      "start": 0,
+      "title": "把分數變成機率",
+      "caption": "softmax 把分數變成機率",
+      "footnote": {
+        "kind": "illustrative",
+        "text": "z = (2, 1, 0.5, 0)、T = 1 為示意資料"
+      }
+    },
+    {
+      "start": 3.6,
+      "title": "0.58 就是 58 格",
+      "caption": "一百格裡，A 佔 58 格",
+      "footnote": {
+        "kind": "illustrative",
+        "text": "1 格 = 1%，四捨五入到整數格"
+      }
+    },
+    {
+      "start": 7.0,
+      "title": "溫度讓分佈變尖",
+      "caption": "溫度降低，分佈變尖",
+      "footnote": {
+        "kind": "illustrative",
+        "text": "T = 1 → 0.5 的機率由 tests 重算"
+      }
+    },
+    {
+      "start": 10.6,
+      "title": "從分數到取樣",
+      "caption": "最後從機率中取樣",
+      "footnote": {
+        "kind": "source",
+        "text": "Hinton, Vinyals & Dean, 2015 · Distilling the Knowledge in a Neural Network"
+      }
+    }
+  ]
+}

@@ -22,8 +22,9 @@ shots/
 .DS_Store
 Thumbs.db
 
-# Build outputs, scratch and tool artifacts
+# Build outputs, audit reports, scratch and tool artifacts
 dist/
+checks/
 tmp/
 .hyperframes/
 *.png

@@ -5,6 +5,8 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { fontFaces } from "./fonts.mjs";
+import { expandTex, katexCss } from "./math.mjs";
+import { expandPrimitives } from "./primitives.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const THEMES = ["paper", "obsidian"];
@@ -113,6 +115,9 @@ export function build({ projectDir, theme, outDir, fonts = "auto" }) {
   if (!["auto", "embed", "local"].includes(fonts)) throw new Error(`--fonts must be auto|embed|local`);
   const scene = normalizeScene(raw);
   const sceneHtml = existsSync(htmlPath) ? read(htmlPath).replace(/^﻿/, "") : "";
+  // Primitives first (they emit KaTeX themselves), then free <en-tex>.
+  const stageHtml = expandTex(expandPrimitives(sceneHtml));
+  const math = katexCss(stageHtml, { subset: fonts === "local" ? "never" : "auto" });
 
   const rt = (f) => read(path.join(ROOT, "runtime", f));
   const themeCss = read(path.join(ROOT, "themes", `${themeName}.css`));
@@ -120,6 +125,7 @@ export function build({ projectDir, theme, outDir, fonts = "auto" }) {
   const version = packageVersion();
   const filmCss = `/* enargeia ${version} · theme ${themeName} */
 ${face.css}
+${math.css}
 ${themeCss}
 ${rt("film.css")}`;
 
@@ -136,7 +142,7 @@ ${styles}
 <div id="root" class="en-root" data-composition-id="main" data-start="0" data-duration="${scene.duration}" data-fps="${scene.fps}" data-width="1920" data-height="1080" data-no-timeline>
 <header class="en-hud"><div class="en-chapter"></div><div class="en-title"></div><div class="en-dots"></div></header>
 <main class="en-stage">
-${sceneHtml.trim()}
+${stageHtml.trim()}
 </main>
 <div class="en-footnote"></div>
 <div class="en-captions"><div class="en-caption"></div></div>
@@ -194,7 +200,7 @@ ${rt("shell.js")}
     compositionDir,
     theme: themeName,
     bytes: Buffer.byteLength(player),
-    fonts: face,
+    fonts: { ...face, notes: [...face.notes, ...math.notes], katexBytes: math.bytes },
     scene,
   };
 }
