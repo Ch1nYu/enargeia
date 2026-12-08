@@ -1,0 +1,48 @@
+/* ===========================================================================
+   enargeia player shell chrome (MIT) - standalone player only.
+   =========================================================================== */
+
+/* Hidden until the viewer interacts, so renders never contain it. */
+.en-chrome {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 10px 18px 14px;
+  display: none;
+  align-items: center;
+  gap: 14px;
+  background: var(--bg-deep);
+  border-top: 1px solid var(--rule);
+  font-family: var(--font-label);
+  font-size: 14px;
+  color: var(--ink-soft);
+  z-index: 10;
+  user-select: none;
+}
+html.en-interactive .en-chrome { display: flex; }
+html.en-interactive.en-idle .en-chrome { opacity: 0; transition: opacity 0.4s; }
+.en-chrome button {
+  font: inherit;
+  color: var(--ink);
+  background: none;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 4px 10px;
+  cursor: pointer;
+  min-width: 64px;
+}
+.en-time { font-variant-numeric: tabular-nums; min-width: 110px; text-align: right; }
+.en-scrub {
+  position: relative;
+  flex: 1 1 auto;
+  height: 22px;
+  cursor: pointer;
+  touch-action: none;
+}
+.en-scrub .track { position: absolute; left: 0; right: 0; top: 10px; height: 2px; background: var(--rule); }
+.en-scrub .fill { position: absolute; left: 0; top: 10px; height: 2px; background: var(--accent); }
+.en-scrub .knob { position: absolute; top: 5px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--accent); }
+.en-scrub .tickmark { position: absolute; top: 4px; width: 2px; height: 14px; margin-left: -1px; background: var(--ink-soft); }
+.en-hint { white-space: nowrap; }
+

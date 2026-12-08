@@ -1,0 +1,63 @@
+/* ===========================================================================
+   enargeia theme: obsidian (dark technical editorial)
+   Fog-black ground, two explicit semantic roles (orange / mint) plus an
+   error red. Same discipline as paper: no cards, no shadows, no gradient
+   text, generous negative space, one subject per beat.
+   Font families are declared by the build, never by this file.
+   =========================================================================== */
+
+:root {
+  /* ---- palette ---- */
+  --bg: #0B0E11;            /* fog black */
+  --bg-deep: #12161B;       /* player chrome only */
+  --ink: #E9E6DF;
+  --ink-soft: #8C939C;
+  --rule: #232A32;
+  --sem-a: #F08A3C;         /* semantic role A (orange: teacher / class 1) */
+  --sem-b: #5ED3AE;         /* semantic role B (mint: student / class 2) */
+  --accent: #E9E6DF;        /* obsidian keeps accents neutral; colour = meaning */
+  --change: #E7C35A;        /* change / delta (amber) */
+  --flag: #E7C35A;          /* ILLUSTRATIVE tag */
+  --error: #F0524F;         /* wrong / rejected */
+  --hl: rgba(231, 195, 90, 0.40);   /* highlighter stroke (amber, translucent) */
+  --vignette: rgba(0, 0, 0, 0.35);
+
+  /* ---- type ---- */
+  --font-title: "Enargeia Sans", sans-serif;
+  --font-body: "Enargeia Sans", sans-serif;
+  --font-label: "Enargeia Sans", sans-serif;
+  --fs-title: 60px;
+  --fs-caption: 44px;
+  --fs-hero: 88px;
+  --fs-formula: 52px;
+  --fs-label: 30px;
+  --fs-meta: 28px;          /* HUD chapter label, footnotes (phone-readable) */
+  --fs-min: 24px;
+  --fs-tick: 20px;
+  --hud-tracking: 0.18em;
+
+  /* ---- 1920x1080 grid (identical to paper) ---- */
+  --frame-w: 1920px;
+  --frame-h: 1080px;
+  --margin: 120px;
+  --col: 140px;
+  --header-y0: 56px;
+  --header-y1: 180px;
+  --stage-y0: 210px;
+  --stage-y1: 860px;
+  --caption-y0: 890px;
+  --caption-y1: 1030px;
+
+  /* ---- motion ---- */
+  --ease: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur: 0.6s;
+}
+
+.en-root {
+  background:
+    radial-gradient(ellipse at 50% 40%, transparent 50%, var(--vignette) 100%),
+    var(--bg);
+}
+
+/* Formula weight reads thinner on dark grounds; compensate slightly. */
+.en-root .hero { font-weight: 500; }

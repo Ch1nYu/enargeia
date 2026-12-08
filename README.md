@@ -21,8 +21,31 @@ Enargeia builds on lessons learned in `C:\active\proj\explainer-lab` (`EXPLAINER
 
 ## Status
 
-`v0.1.0-alpha` — Architecture overhaul initialized (2026-12-08).
+`v0.1.0-alpha` — Phase 0 (core skeleton + HyperFrames `0.10.23` Windows smoke test) done 2026-12-08.
 See [`docs/ARCHITECTURE-PLAN.md`](docs/ARCHITECTURE-PLAN.md) for the roadmap and [`docs/RESEARCH-2026-12.md`](docs/RESEARCH-2026-12.md) for the reference teardown and open-source benchmark.
+
+## Quickstart (Phase 0)
+
+```powershell
+npm install
+node bin/enargeia.mjs doctor
+node bin/enargeia.mjs build fixtures/smoke --theme all   # dist/<theme>/index.html = offline player
+node bin/enargeia.mjs check fixtures/smoke --theme all   # HyperFrames gate
+node bin/enargeia.mjs render fixtures/smoke --theme paper --quality draft
+npm test
+```
+
+Open `fixtures/smoke/dist/paper/index.html` in a browser: Space play/pause, ←/→ ±1 s, `,`/`.` ±1 frame, `[`/`]` or 1–9 chapter jump, drag the bar. Automation calls `window.seek(t)`. Windows notes and HyperFrames findings: [`docs/PHASE0-SMOKE.md`](docs/PHASE0-SMOKE.md).
+
+| Path | Purpose |
+| :--- | :--- |
+| `bin/enargeia.mjs` | CLI: `doctor`, `build`, `check`, `render` |
+| `src/` | build pipeline, font subsetting, HyperFrames wrapper, doctor |
+| `runtime/film.{js,css}` | deterministic `window.seek(t)` engine, HUD, captions, footnotes, motion primitives |
+| `runtime/shell.{js,css}` | standalone player (rAF clock, keys, scrubber); never shipped to HyperFrames |
+| `themes/paper.css`, `themes/obsidian.css` | dual editorial design tokens |
+| `fixtures/smoke/` | 3-beat 8.4 s reference scene |
+| `tests/` | `node --test` suite (CLI, build, seek determinism, layout zones, playback, HyperFrames check) |
 
 ## License
 

@@ -1,0 +1,61 @@
+/* ===========================================================================
+   enargeia theme: paper (light notebook editorial)
+   Tokens follow explainer-lab/EXPLAINER-STANDARD.md (approved 2026-10-28):
+   flat paper, ink, strict semantic colours, no cards, no shadows.
+   Font families "Enargeia Serif" / "Enargeia Sans" are declared by the build
+   (embedded subset woff2 or local()), never by this file.
+   =========================================================================== */
+
+:root {
+  /* ---- palette ---- */
+  --bg: #F4EEE1;            /* paper */
+  --bg-deep: #EBE3D2;       /* paper-deep (player chrome only) */
+  --ink: #2B2620;
+  --ink-soft: #6E6557;
+  --rule: #D8CCB4;
+  --sem-a: #B5452F;         /* data class 1 (red) - data classes ONLY */
+  --sem-b: #2F5D8A;         /* data class 2 (blue) - data classes ONLY */
+  --accent: #0B6E65;        /* teal: title rule, best result */
+  --change: #C8741A;        /* change orange */
+  --flag: #9A5A14;          /* ILLUSTRATIVE tag (change orange, darkened for AA) */
+  --error: #A3311F;         /* wrong / rejected (ink-red, distinct from sem-a hue weight) */
+  --hl: rgba(242, 201, 76, 0.55);   /* highlighter stroke */
+  --vignette: rgba(110, 101, 87, 0.10);
+
+  /* ---- type ---- */
+  --font-title: "Enargeia Serif", serif;   /* titles, captions, hero formula */
+  --font-body: "Enargeia Serif", serif;
+  --font-label: "Enargeia Sans", sans-serif;
+  --fs-title: 60px;
+  --fs-caption: 44px;
+  --fs-hero: 88px;          /* hero formula 80-96, floor 64 */
+  --fs-formula: 52px;       /* secondary formula 48-56 */
+  --fs-label: 30px;         /* labels >= 30 */
+  --fs-meta: 28px;          /* HUD chapter label, footnotes (phone-readable) */
+  --fs-min: 24px;           /* nothing smaller except axis ticks */
+  --fs-tick: 20px;
+  --hud-tracking: 0.14em;
+
+  /* ---- 1920x1080 grid (12 columns, 120px margins) ---- */
+  --frame-w: 1920px;
+  --frame-h: 1080px;
+  --margin: 120px;
+  --col: 140px;             /* (1920 - 2*120) / 12 */
+  --header-y0: 56px;
+  --header-y1: 180px;
+  --stage-y0: 210px;
+  --stage-y1: 860px;
+  --caption-y0: 890px;
+  --caption-y1: 1030px;
+
+  /* ---- motion ---- */
+  --ease: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur: 0.6s;
+}
+
+/* Flat paper with a faint vignette: no texture images, no shadows. */
+.en-root {
+  background:
+    radial-gradient(ellipse at 50% 45%, transparent 55%, var(--vignette) 100%),
+    var(--bg);
+}

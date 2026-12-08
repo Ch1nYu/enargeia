@@ -21,3 +21,11 @@ shots/
 .env.*
 .DS_Store
 Thumbs.db
+
+# Build outputs, scratch and tool artifacts
+dist/
+tmp/
+.hyperframes/
+*.png
+*.jpg
+!docs/**/*.png

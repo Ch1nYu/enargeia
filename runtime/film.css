@@ -1,0 +1,187 @@
+/* ===========================================================================
+   enargeia film layout (MIT): frame, HUD, stage, caption band, footnote slot
+   and motion primitives. Shipped in both the player and the HyperFrames
+   composition. Player chrome lives in shell.css.
+   All colours / sizes come from the theme tokens (themes/*.css).
+   =========================================================================== */
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: geometricPrecision;
+}
+
+/* The 1920x1080 frame. It is scaled to fit the window by the player; under
+   HyperFrames the viewport is 1920x1080, so the scale is exactly 1. */
+.en-root {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--frame-w);
+  height: var(--frame-h);
+  overflow: hidden;
+  transform-origin: 0 0;
+}
+
+/* ------------------------------------------------------------------ HUD */
+.en-hud {
+  position: absolute;
+  left: var(--margin);
+  right: var(--margin);
+  top: var(--header-y0);
+  height: calc(var(--header-y1) - var(--header-y0));
+  pointer-events: none;
+}
+.en-chapter {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 34px;
+  font-family: var(--font-label);
+  font-size: var(--fs-meta);
+  line-height: 34px;
+  font-weight: 600;
+  letter-spacing: var(--hud-tracking);
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+.en-chapter .num { color: var(--accent); margin-right: 0.6em; }
+.en-title {
+  position: absolute;
+  left: 0;
+  top: 44px;
+  height: 80px;
+  max-width: calc(var(--col) * 9);
+  font-family: var(--font-title);
+  font-size: var(--fs-title);
+  line-height: 78px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.en-dots {
+  position: absolute;
+  right: 0;
+  top: 4px;
+  display: flex;
+  gap: 14px;
+  height: 26px;
+}
+.en-dot { width: 22px; height: 26px; display: block; overflow: visible; }
+.en-dot .shape { fill: none; stroke: var(--ink-soft); stroke-width: 1.6; }
+.en-dot .fill { fill: var(--accent); }
+.en-dot .tick { fill: none; stroke: var(--bg); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; opacity: 0; }
+.en-dot.is-done .shape,
+.en-dot.is-current .shape { stroke: var(--accent); }
+.en-dot.is-done .tick { opacity: 1; }
+
+/* ---------------------------------------------------------------- stage */
+.en-stage {
+  position: absolute;
+  left: var(--margin);
+  right: var(--margin);
+  top: var(--stage-y0);
+  height: calc(var(--stage-y1) - var(--stage-y0));
+}
+/* Authored elements are placed absolutely inside the stage (per-beat
+   composition, not a fixed split). No cards: no borders, no shadows. */
+.en-stage > [data-in],
+.en-stage > [data-track] { position: absolute; will-change: transform, opacity; }
+
+.hero {
+  font-family: var(--font-title);
+  font-size: var(--fs-hero);
+  line-height: 1.15;
+  white-space: nowrap;
+  color: var(--ink);
+}
+.formula {
+  font-family: var(--font-title);
+  font-size: var(--fs-formula);
+  line-height: 1.2;
+  white-space: nowrap;
+  color: var(--ink);
+}
+.label { font-family: var(--font-label); font-size: var(--fs-label); color: var(--ink-soft); white-space: nowrap; }
+.var { font-style: italic; }
+.sem-a { color: var(--sem-a); }
+.sem-b { color: var(--sem-b); }
+.is-error { color: var(--error); }
+
+/* Highlighter stroke behind a key result; --p (0..1) is set by the runtime. */
+.hl {
+  display: inline-block;
+  padding: 0 0.08em;
+  background-image: linear-gradient(var(--hl), var(--hl));
+  background-repeat: no-repeat;
+  background-position: 0 78%;
+  background-size: calc(var(--p, 0) * 100%) 0.5em;
+}
+
+/* Data marks: strict grid, grouped by class. */
+.marks { display: flex; gap: 24px; align-items: center; }
+.marks .gap { width: 40px; }
+.mark { width: 64px; height: 64px; border-radius: 50%; display: block; }
+.mark.sem-a { background: var(--sem-a); }
+.mark.sem-b { background: var(--sem-b); }
+
+svg.draw path, svg.draw line { fill: none; stroke: var(--ink-soft); stroke-width: 3; stroke-linecap: round; }
+
+/* ---------------------------------------------------- caption band ---- */
+/* y 890-1030 belongs to captions only. One short line, centred. */
+.en-captions {
+  position: absolute;
+  left: var(--margin);
+  right: var(--margin);
+  top: var(--caption-y0);
+  height: calc(var(--caption-y1) - var(--caption-y0));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.en-caption {
+  font-family: var(--font-body);
+  font-size: var(--fs-caption);
+  line-height: 1.3;
+  color: var(--ink);
+  white-space: nowrap;
+  text-align: center;
+}
+
+/* ------------------------------------------------------ footnote slot -- */
+/* Quiet micro-citation in the gutter between stage (<=860) and captions
+   (>=890). Never inside either zone. */
+.en-footnote {
+  position: absolute;
+  left: var(--margin);
+  top: 860px;
+  height: 30px;
+  font-family: var(--font-label);
+  font-size: var(--fs-meta);
+  line-height: 30px;
+  letter-spacing: 0.04em;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.en-footnote .tag {
+  font-weight: 700;
+  letter-spacing: var(--hud-tracking);
+  margin-right: 0.7em;
+}
+.en-footnote.is-illustrative .tag { color: var(--flag); }
+
+/* Authoring helpers */
+.center { left: 0; right: 0; text-align: center; }
+.en-stage [data-in], .en-stage [data-track] { will-change: transform, opacity; transform-origin: 50% 50%; }
+.marks [data-in] { position: relative; }

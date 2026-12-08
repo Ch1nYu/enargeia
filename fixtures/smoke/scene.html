@@ -1,0 +1,37 @@
+<!-- Stage fragment for the smoke fixture. Coordinates are relative to the
+     stage box (x 120..1800, y 210..860 on the 1920x1080 frame). -->
+
+<!-- Beat 1: the data, grouped by class on a strict grid. -->
+<div id="marks" class="marks" style="left: 380px; top: 220px;" data-in="none"
+     data-track='[{"at": 2.8, "dur": 0.6, "to": {"y": -170, "scale": 0.55, "opacity": 0.5}}]'
+     data-out="5.6">
+  <span class="mark sem-a" data-in="emerge" data-at="0.15" data-dur="0.5"></span>
+  <span class="mark sem-a" data-in="emerge" data-at="0.22" data-dur="0.5"></span>
+  <span class="mark sem-a" data-in="emerge" data-at="0.29" data-dur="0.5"></span>
+  <span class="mark sem-a" data-in="emerge" data-at="0.36" data-dur="0.5"></span>
+  <span class="mark sem-a" data-in="emerge" data-at="0.43" data-dur="0.5"></span>
+  <span class="mark sem-a" data-in="emerge" data-at="0.50" data-dur="0.5"></span>
+  <span class="mark sem-a" data-in="emerge" data-at="0.57" data-dur="0.5"></span>
+  <span class="gap"></span>
+  <span class="mark sem-b" data-in="emerge" data-at="0.80" data-dur="0.5"></span>
+  <span class="mark sem-b" data-in="emerge" data-at="0.87" data-dur="0.5"></span>
+  <span class="mark sem-b" data-in="emerge" data-at="0.94" data-dur="0.5"></span>
+</div>
+<div class="label sem-a" style="left: 640px; top: 320px;" data-in="rise" data-at="1.3" data-out="2.8">7 紅</div>
+<div class="label sem-b" style="left: 1144px; top: 320px;" data-in="rise" data-at="1.5" data-out="2.8">3 藍</div>
+
+<!-- Beat 2: the hero formula grows out of the data it summarises. -->
+<div id="hero" class="hero center" style="top: 260px;" data-in="emerge" data-from="#marks" data-at="3.0" data-dur="0.7"
+     data-track='[{"at": 5.6, "dur": 0.6, "to": {"y": -150, "scale": 0.8}}]' data-dim-at="5.6">
+  Gini = 1 − Σ <span class="var">p</span><sub class="var">i</sub><sup>2</sup>
+</div>
+
+<!-- Beat 3: one derivation line wipes in; the result is highlighted. -->
+<div id="derive" class="hero center" style="top: 330px;" data-in="wipe" data-at="5.9" data-dur="0.8">
+  = 1 − (<span class="sem-a">0.7</span><sup>2</sup> + <span class="sem-b">0.3</span><sup>2</sup>) = <span class="hl" data-hl-at="6.9" data-hl-dur="0.5">0.42</span>
+</div>
+<!-- Connector from the (stepped-back) formula to its substitution. -->
+<svg class="draw" style="left: 824px; top: 222px;" width="32" height="96" viewBox="0 0 32 96" data-in="draw" data-at="5.75" data-dur="0.4">
+  <path d="M16 4 L16 88"/>
+  <path d="M6 76 L16 90 L26 76"/>
+</svg>

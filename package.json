@@ -1,0 +1,33 @@
+{
+  "name": "enargeia",
+  "version": "0.1.0-alpha.0",
+  "description": "Cue-synced animated explainer engine: seekable offline HTML films with deterministic window.seek(t), rendered to MP4 via HyperFrames.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "enargeia": "./bin/enargeia.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "runtime/",
+    "themes/"
+  ],
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "test": "node --test --test-concurrency=1 tests/*.test.mjs",
+    "test:fast": "node --test --test-concurrency=1 --test-skip-pattern=hyperframes tests/*.test.mjs",
+    "doctor": "node bin/enargeia.mjs doctor",
+    "build:smoke": "node bin/enargeia.mjs build fixtures/smoke --theme all",
+    "check:smoke": "node bin/enargeia.mjs check fixtures/smoke --theme all",
+    "render:smoke": "node bin/enargeia.mjs render fixtures/smoke --theme all --quality draft"
+  },
+  "dependencies": {
+    "hyperframes": "0.10.23"
+  },
+  "devDependencies": {
+    "puppeteer-core": "25.19.0"
+  }
+}

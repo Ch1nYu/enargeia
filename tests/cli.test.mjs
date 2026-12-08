@@ -1,0 +1,65 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { CLI, SMOKE } from "./helpers.mjs";
+
+const run = (...args) =>
+  spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", windowsHide: true, timeout: 120_000 });
+
+test("--help lists every command", () => {
+  const r = run("--help");
+  assert.equal(r.status, 0, r.stderr);
+  for (const word of ["doctor", "build <projectDir>", "--theme paper|obsidian", "check", "render"]) {
+    assert.ok(r.stdout.includes(word), `help mentions ${word}`);
+  }
+});
+
+test("--version prints the package version", () => {
+  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  const r = run("--version");
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout.trim(), pkg.version);
+});
+
+test("unknown command and unknown theme exit with code 2", () => {
+  assert.equal(run("nope").status, 2);
+  const r = run("build", SMOKE, "--theme", "neon");
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /unknown theme/);
+});
+
+test("doctor --json reports node, ffmpeg, hyperframes and chrome", () => {
+  const r = run("doctor", "--json", "--no-probe");
+  const report = JSON.parse(r.stdout);
+  const byName = Object.fromEntries(report.checks.map((c) => [c.name, c]));
+  for (const name of ["node", "python", "ffmpeg", "ffprobe", "hyperframes", "chrome"]) {
+    assert.ok(byName[name], `doctor checks ${name}`);
+  }
+  assert.equal(byName.node.status, "ok");
+  assert.equal(byName.hyperframes.status, "ok");
+  assert.match(byName.hyperframes.detail, /v0\.10\./);
+  assert.equal(r.status, report.ok ? 0 : 1);
+});
+
+test("build writes player + HyperFrames composition for both themes", () => {
+  const base = mkdtempSync(path.join(os.tmpdir(), "enargeia-cli-"));
+  for (const theme of ["paper", "obsidian"]) {
+    const out = path.join(base, theme);
+    const r = run("build", SMOKE, "--theme", theme, "--out", out);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, new RegExp(`built ${theme}`));
+    for (const f of ["index.html", "hyperframes/index.html", "hyperframes/enargeia.css", "hyperframes/film.js"]) {
+      assert.ok(existsSync(path.join(out, f)), `${theme}: ${f} exists`);
+    }
+  }
+});
+
+test("build rejects a project without scene.json", () => {
+  const empty = mkdtempSync(path.join(os.tmpdir(), "enargeia-empty-"));
+  const r = run("build", empty);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /missing .*scene\.json/);
+});
