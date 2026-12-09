@@ -2,8 +2,9 @@ enargeia
 Copyright (c) 2026 Ch1nYu
 Licensed under the MIT License (see package.json "license").
 
-This repository contains only enargeia's own source code. It does not
-vendor, copy or modify any third-party code, fonts or binaries. The
+This repository contains enargeia's own source code plus a small set of
+public-domain (CC0 1.0) sound effects in assets/sfx/ (see below). It does
+not vendor, copy or modify any third-party code, fonts or binaries. The
 components below are installed by npm as dependencies, or read from the
 local system at build time, and keep their own licenses.
 
@@ -39,6 +40,14 @@ them (license text, source or a written offer for libvips, and the
 ability for users to replace the library).
 libvips source: https://github.com/libvips/libvips
 sharp-libvips build scripts: https://github.com/lovell/sharp-libvips
+
+Bundled sound effects (assets/sfx/)
+-----------------------------------
+- 10 clips from Kenney "Interface Sounds" 1.0 by Kenney (www.kenney.nl),
+  CC0 1.0 Universal (public domain dedication), via
+  https://github.com/Calinou/kenney-interface-sounds. Converted to mono
+  48 kHz Ogg Vorbis, trimmed and peak-normalised. Mapping and license text:
+  assets/sfx/CREDITS.md. enargeia does not synthesise music or sound effects.
 
 Fonts used at build time (not in this repository)
 -------------------------------------------------

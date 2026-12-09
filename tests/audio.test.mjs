@@ -1,13 +1,14 @@
-// align (boundary / RMS / ratio fallback) and mix (chime, ducked bed, foley, quality gate).
+// align (boundary / RMS / ratio fallback) and mix (voice-only default, real CC0 chime/foley, ducked BGM file, quality gate).
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, readFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { copyProject, editNarration } from "./helpers.mjs";
+import { copyProject, editNarration, ROOT } from "./helpers.mjs";
 import { alignProject } from "../src/align.mjs";
 import { audioQuality, mixProject, SR } from "../src/mix.mjs";
 import { captionUnits } from "../src/narration.mjs";
+import { listSfx, SFX_DIR } from "../src/sfx.mjs";
 import { runTts } from "../src/tts.mjs";
 import { dbfs, readWav, writeWav } from "../src/wav.mjs";
 
@@ -82,22 +83,30 @@ test("align refuses stale audio after narration edits (rerun tts)", async () => 
   assert.throws(() => alignProject(d), /narration changed since the last tts run \(s3\.2\)/);
 });
 
-test("mix: chapter chimes, bed ducked ~20 dB under the voice, foley at its cue, gate passes", () => {
+const peakDb = (s) => {
+  let p = 0;
+  for (const x of s) p = Math.max(p, Math.abs(x));
+  return dbfs(p);
+};
+
+test("mix default: pure voice with natural silence (no bed, no chime, no foley)", () => {
   const { timing } = alignProject(dir, { aligner: "auto" });
   const { report, m4a } = mixProject(dir);
   assert.ok(report.quality.ok, JSON.stringify(report.quality.findings));
-  const c2 = timing.chapters.find((c) => c.id === "c2").start;
-  const c3 = timing.chapters.find((c) => c.id === "c3").start;
-  assert.deepEqual(report.chimes, [Math.round((c2 + 0.05) * 1000) / 1000, Math.round((c3 + 0.05) * 1000) / 1000]);
+  assert.equal(report.bed, null);
+  assert.deepEqual(report.chimes, []);
+  assert.equal(report.chimeSound, null);
+  assert.deepEqual(report.settings.foley, []);
+  assert.equal(report.settings.bgm, "none");
+  assert.equal(report.settings.chime, false);
+  assert.ok(!existsSync(path.join(dir, "audio", "mix", "bed.wav")) || report.bed === null);
   const fx = readWav(path.join(dir, "audio", "mix", "fx.wav")).samples;
+  assert.equal(peakDb(fx), -Infinity, "fx stem is digital silence");
+  // the gap between chapters is natural silence in the master
+  const master = readWav(path.join(dir, "audio", "master.wav")).samples;
+  const c2 = timing.chapters.find((c) => c.id === "c2").start;
   const at = (t) => Math.round(t * SR);
-  assert.ok(rmsDb(fx, at(c2 + 0.06), at(c2 + 0.5)) > -40, "chime sounds at the chapter change");
-  assert.ok(rmsDb(fx, at(c2 - 1.0), at(c2)) < -90, "nothing before it");
-  const drop = timing.cues["gini-value"].t;
-  assert.ok(rmsDb(fx, at(drop), at(drop + 0.08)) > -50, "foley at @gini-value");
-  const d = report.bed.measured;
-  assert.ok(d.depthDb >= 17 && d.depthDb <= 23, `duck depth ${d.depthDb} dB`);
-  assert.ok(Math.abs(d.pauseDb - -30) < 1.5, `bed level in pauses ${d.pauseDb}`);
+  assert.ok(rmsDb(master, at(c2 + 0.05), at(c2 + 0.6)) < -80, "chapter gap is silent");
   assert.ok(report.quality.peakDb <= -1, `peak ${report.quality.peakDb}`);
   const probe = spawnSync("ffprobe", ["-v", "error", "-show_entries", "stream=codec_name,sample_rate,channels:format=duration", "-of", "json", m4a], { encoding: "utf8" });
   const info = JSON.parse(probe.stdout);
@@ -106,18 +115,81 @@ test("mix: chapter chimes, bed ducked ~20 dB under the voice, foley at its cue, 
   assert.ok(Math.abs(Number(info.format.duration) - timing.duration) < 0.05, `m4a ${info.format.duration} vs ${timing.duration}`);
 });
 
-test("mix: sidechain ducking and a user BGM file (looped, faded) also work", () => {
+test("mix: bundled CC0 chime + foley presets land on time at restrained levels, no clipping", () => {
+  const { timing } = alignProject(dir, { aligner: "auto" });
+  const { report } = mixProject(dir, {
+    overrides: { chime: "chapter-soft", foley: [{ at: "@gini-value", sound: "pop-subtle" }, { at: "@dots", kind: "tick-light", gainDb: -26 }] },
+  });
+  assert.ok(report.quality.ok, JSON.stringify(report.quality.findings));
+  assert.equal(report.chimeSound, "chapter-soft");
+  const c2 = timing.chapters.find((c) => c.id === "c2").start;
+  const c3 = timing.chapters.find((c) => c.id === "c3").start;
+  assert.deepEqual(report.chimes, [Math.round((c2 + 0.05) * 1000) / 1000, Math.round((c3 + 0.05) * 1000) / 1000]);
+  assert.deepEqual(report.settings.foley.map((f) => [f.sound, f.gainDb]), [["pop-subtle", -22], ["tick-light", -26]]);
+  const fx = readWav(path.join(dir, "audio", "mix", "fx.wav")).samples;
+  const at = (t) => Math.round(t * SR);
+  assert.ok(rmsDb(fx, at(c2 + 0.05), at(c2 + 0.35)) > -45, "chime sounds at the chapter change");
+  assert.ok(rmsDb(fx, at(c2 - 1.0), at(c2)) < -90, "nothing before it");
+  const chimePeak = peakDb(fx.subarray(at(c2), at(c2 + 0.5)));
+  assert.ok(Math.abs(chimePeak - -20) < 0.5, `chime peak ${chimePeak} dBFS`);
+  const drop = timing.cues["gini-value"].t;
+  assert.ok(rmsDb(fx, at(drop), at(drop + 0.1)) > -50, "foley at @gini-value");
+  assert.ok(peakDb(fx.subarray(at(drop), at(drop + 0.3))) <= -21.5, "foley stays under -22 dBFS-ish");
+  const dots = timing.cues.dots.t;
+  assert.ok(rmsDb(fx, at(dots), at(dots + 0.05)) > -60, "tick at @dots");
+  assert.ok(report.quality.peakDb <= -1, `peak ${report.quality.peakDb}`);
+  // chime: true is shorthand for the default real CC0 preset
+  assert.equal(mixProject(dir, { overrides: { chime: true } }).report.chimeSound, "chapter-soft");
+});
+
+test("mix: a real BGM file is looped, faded and ducked (envelope and sidechain)", () => {
   const bgm = path.join(dir, "my-bgm.wav");
+  // test-only fixture file: the mixer itself never generates audio
   const s = new Float32Array(SR * 3);
   for (let i = 0; i < s.length; i++) s[i] = 0.2 * Math.sin((2 * Math.PI * 220 * i) / SR);
   writeWav(bgm, s, SR);
+  const env = mixProject(dir, { overrides: { bgm: "my-bgm.wav" } });
+  assert.ok(env.report.quality.ok, JSON.stringify(env.report.quality.findings));
+  assert.equal(env.report.bed.source, "my-bgm.wav");
+  const d = env.report.bed.measured;
+  assert.ok(d.depthDb >= 17 && d.depthDb <= 23, `duck depth ${d.depthDb} dB`);
+  assert.ok(Math.abs(d.pauseDb - -27) < 1.5, `bed level in pauses ${d.pauseDb}`);
   const r = mixProject(dir, { overrides: { bgm: "my-bgm.wav", duckMode: "sidechain" } });
   assert.ok(r.report.quality.ok, JSON.stringify(r.report.quality.findings));
-  assert.equal(r.report.bed.source, "my-bgm.wav");
   assert.equal(r.report.bed.mode, "sidechain");
   const off = mixProject(dir, { overrides: { bgm: false, chime: false } });
   assert.equal(off.report.bed, null);
   assert.deepEqual(off.report.chimes, []);
+});
+
+test("mix refuses synthesised BGM, unknown presets and missing files with clear errors", () => {
+  assert.throws(() => mixProject(dir, { overrides: { bgm: "ambient" } }), /does not synthesise background music/);
+  assert.throws(() => mixProject(dir, { overrides: { chime: "triad" } }), /mix\.chime: unknown SFX preset "triad" — bundled CC0 presets: chapter-soft/);
+  assert.throws(() => mixProject(dir, { overrides: { foley: [{ at: "@gini-value", kind: "drop" }] } }), /mix\.foley\[0\]\.sound: unknown SFX preset "drop"/);
+  assert.throws(() => mixProject(dir, { overrides: { bgm: "missing.mp3" } }), /audio file not found: .*missing\.mp3/);
+  assert.throws(() => mixProject(dir, { overrides: { foley: [{ at: "@nope", sound: "tick-light" }] } }), /unknown time reference "@nope"/);
+});
+
+test("the mixer and SFX catalog contain no waveform synthesis; every preset is a real bundled file", () => {
+  for (const f of ["mix.mjs", "sfx.mjs"]) {
+    const src = readFileSync(path.join(ROOT, "src", f), "utf8");
+    assert.ok(!/Math\.(sin|cos|random)\b|synth(Chime|Foley|Ambient)/.test(src), `${f} has no oscillator/noise synthesis`);
+  }
+  const rows = listSfx();
+  assert.ok(rows.length >= 8 && rows.length <= 10);
+  assert.deepEqual([...new Set(rows.map((r) => r.category))].sort(), ["chapter", "emphasis", "step"]);
+  const credits = readFileSync(path.join(SFX_DIR, "CREDITS.md"), "utf8");
+  assert.match(credits, /CC0 1\.0 Universal/);
+  for (const r of rows) {
+    assert.ok(existsSync(r.path), r.path);
+    assert.ok(credits.includes(r.file), `${r.file} is credited`);
+    const p = spawnSync("ffprobe", ["-v", "error", "-show_entries", "stream=sample_rate,channels:format=duration", "-of", "json", r.path], { encoding: "utf8" });
+    const info = JSON.parse(p.stdout);
+    assert.equal(info.streams[0].sample_rate, "48000");
+    assert.equal(info.streams[0].channels, 1);
+    assert.ok(Math.abs(Number(info.format.duration) - r.duration) < 0.01, `${r.name} duration`);
+    assert.ok(r.duration < (r.category === "chapter" ? 0.7 : r.category === "emphasis" ? 0.35 : 0.25), `${r.name} is short`);
+  }
 });
 
 test("quality gate catches clipping, a silent line and a length mismatch", () => {

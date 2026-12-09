@@ -12,6 +12,7 @@
     "src/",
     "runtime/",
     "themes/",
+    "assets/sfx/",
     "NOTICE"
   ],
   "engines": {

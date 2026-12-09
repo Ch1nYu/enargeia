@@ -27,13 +27,5 @@
         { "id": "s3.2", "text": "@minus「一減去零點五八」，得到@gini-value「零點四二」。" }
       ]
     }
-  ],
-  "mix": {
-    "chime": true,
-    "bgm": "ambient",
-    "bgmGainDb": -30,
-    "duckDb": 20,
-    "duckMode": "envelope",
-    "foley": [{ "at": "@gini-value", "kind": "drop", "gainDb": -24 }]
-  }
+  ]
 }

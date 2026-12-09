@@ -28,9 +28,11 @@ node bin/enargeia.mjs render fixtures/voiced-smoke --theme paper --quality draft
       { "id": "s2.1", "text": "@gini-formula「Gini 不純度」，等於一，[pause 0.4s]減去平方和。", "pauseAfter": 0.6 }
     ] }
   ],
-  "mix": { "chime": true, "bgm": "ambient", "duckDb": 20, "foley": [{ "at": "@gini-value", "kind": "drop" }] }
+  "mix": { "chime": "chapter-soft", "foley": [{ "at": "@gini-value", "sound": "tick-light" }] }
 }
 ```
+
+`mix` is optional. Without it (the default since Phase 2.5) the film is **voice only with natural silence**: no BGM, no chime, no foley. See §5.
 
 | Markup | Meaning |
 | :-- | :-- |
@@ -84,12 +86,15 @@ Captions come from `captions.json` unless `scene.json` has its own `captions` (o
 Stems are laid out sample-exact in Node from `timing.json`; ffmpeg resamples every line to 48 kHz, sums the stems (`amix`, optional `sidechaincompress`) and encodes AAC 192 kb/s.
 
 - **Voice**: levelled to −17 dBFS speech RMS, peak kept under −1.5 dBFS.
-- **Chapter chime**: a rolled F-A-C triad with a soft octave, 12 ms attack, 0.55 s decay, −20 dBFS peak, 50 ms after each chapter change (not the first unless `chimeFirst`).
-- **Bed**: `"bgm": "ambient"` generates a quiet detuned A-major drone with slow breathing; `"bgm": "<file>"` loops a local file with fades. `duckMode: "envelope"` (default) ducks it `duckDb` (20) under every voice span with 0.15 s attack / 0.45 s release; `"sidechain"` uses ffmpeg `sidechaincompress` on the voice instead.
-- **Micro-foley**: `click` (filtered tick) or `drop` (water-drop blip) at any cue.
+- **Default (Phase 2.5)**: voice only. `bgm: "none"`, `chime: false`, `foley: []`; chapters are separated by the natural `chapterGap` silence.
+- **Zero synthesis**: Enargeia never generates music or sound effects from formulas. Every optional sound is a real audio file: a bundled **CC0 1.0** preset from `assets/sfx/` (Kenney Interface Sounds; list with `enargeia sfx`, listen in `assets/sfx/audition.html`) or a local file path (`.wav`/`.ogg`/`.mp3`/`.m4a`/`.flac`). The mixer only scales (peak or RMS), places and ducks them.
+- **Chapter chime** (`"chime": "<preset>|<file>"`; `true` = `chapter-soft`): peak `chimeGainDb` (−20 dBFS), 50 ms after each chapter change (not the first unless `chimeFirst`).
+- **Micro-foley** (`"foley": [{ "at": "@cue"|seconds, "sound": "<preset>|<file>", "gainDb"? }]`, `kind` is an alias of `sound`): peak `gainDb` or `foleyGainDb` (−22 dBFS).
+- **Bed** (`"bgm": "<file>"`): loops a real local file with 2 s / 2.5 s fades at `bgmGainDb` (−27 dBFS RMS). `duckMode: "envelope"` (default) ducks it `duckDb` (20) under every voice span with 0.15 s attack / 0.45 s release; `"sidechain"` uses ffmpeg `sidechaincompress` on the voice instead.
+- **Clear failures**: `"bgm": "ambient"` (the removed Phase 2 drone), an unknown preset name, or a missing file fail validation (`enargeia mix` exits 2) with the list of presets.
 - **Quality gate** (in `mix` and `audit`): `audio_clipping` (full-scale samples or peak ≥ −0.1 dBFS = error, > −1 dBFS = warning), `audio_silent_line` (a line's voice window under −45 dBFS RMS), `audio_duration` (master vs `timing.json` or `scene.json` > 0.1 s), plus loudness (ffmpeg `ebur128`) as info.
 
-All generated sounds are synthesised from formulas in `src/mix.mjs`; nothing is downloaded.
+Phase 2 originally synthesised a triad chime, an ambient drone and click/drop foley in `src/mix.mjs`; that code was removed in Phase 2.5 (see [`PHASE2.5.md`](PHASE2.5.md)) after the owner found it eerie.
 
 ## 6. Player and HyperFrames
 
@@ -105,7 +110,7 @@ All generated sounds are synthesised from formulas in `src/mix.mjs`; nothing is 
 | :-- | :-- |
 | `tts --dry-run` / `tts` | 5 new lines, 97 characters, $0.0000; synthesised in ~1.1 s. A second run: 0 to synthesise, 5 cache hits. |
 | `align` | 5/5 lines `boundary` (SAPI word events), 0 fallback; 9 captions; cues `@dots` 2.142 s, `@gini-formula` 12.007 s, `@substitute` 20.464 s, `@minus` 25.019 s, `@gini-value` 27.085 s; film 30.145 s. `--aligner rms` alone gives the same 9 captions and puts every cue within 0.14 s of the boundary times. |
-| `mix` | chimes at 10.957 s and 17.924 s, foley drop at `@gini-value`, ambient bed ducked 19.5 dB (measured: −30.3 dBFS in pauses, −49.8 under the voice); peak −4.4 dBFS, −18.9 LUFS, 30.145 s. |
+| `mix` (Phase 2 settings, since removed) | chimes at 10.957 s and 17.924 s, foley drop at `@gini-value`, ambient bed ducked 19.5 dB (measured: −30.3 dBFS in pauses, −49.8 under the voice); peak −4.4 dBFS, −18.9 LUFS, 30.145 s. |
 | `audit --theme all` | paper and obsidian **PASS, 0 error / 0 warning**, 187 samples each (audio gate included). |
 | `check --theme all --strict` | paper and obsidian **PASS, 0 error / 0 warning**; no `film_silent`, no `audio_none`. |
 | `render --quality draft` | `renders/paper.mp4`: H.264 1920×1080 30.167 s + AAC 48 kHz stereo 30.166 s (film 30.145 s; the extra 0.02 s is frame rounding at 30 fps). First speech onset in the MP4 vs the voice stem: 0.721 s vs 0.717 s. 21 s to render. |

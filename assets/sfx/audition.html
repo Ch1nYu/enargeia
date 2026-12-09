@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Enargeia SFX Audition</title>
+<style>
+  :root {
+    --bg: #f7f5f0; --ink: #1d1b18; --muted: #6b665d; --line: #d9d4ca; --accent: #2f5d8a;
+    --keep: #2e7d4f; --drop: #a33a2c; --chip: #ebe7df;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #16171a; --ink: #e8e6e1; --muted: #9a968e; --line: #2e3036; --accent: #8db4dd;
+      --keep: #7fc79b; --drop: #e48a7c; --chip: #24262b;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #16171a; --ink: #e8e6e1; --muted: #9a968e; --line: #2e3036; --accent: #8db4dd;
+    --keep: #7fc79b; --drop: #e48a7c; --chip: #24262b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 "Noto Sans TC", system-ui, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  h2 { font-size: 1.1rem; margin: 32px 0 4px; }
+  p.note, .hint { color: var(--muted); margin: 0 0 8px; font-size: .92rem; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 16px 0; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .bar label { display: flex; gap: 6px; align-items: center; }
+  .row { display: grid; grid-template-columns: minmax(130px, 1fr) auto; gap: 8px 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .name { font-weight: 600; font-family: ui-monospace, Consolas, monospace; }
+  .meta { color: var(--muted); font-size: .85rem; }
+  .btns { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+  button { font: inherit; font-size: .88rem; padding: 4px 10px; border: 1px solid var(--line); background: var(--chip); color: var(--ink); border-radius: 6px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.on.keep { background: var(--keep); color: var(--bg); border-color: var(--keep); }
+  button.on.drop { background: var(--drop); color: var(--bg); border-color: var(--drop); }
+  textarea { width: 100%; min-height: 110px; font: 13px/1.4 ui-monospace, Consolas, monospace; background: var(--chip); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+  @media (max-width: 560px) { .row { grid-template-columns: 1fr; } .btns { justify-content: flex-start; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Enargeia SFX 試聽</h1>
+  <p class="note">10 支 Kenney Interface Sounds（CC0 1.0 Universal）真實音效，離線播放本資料夾的 <code>.ogg</code>。預設影片不使用任何音效（純人聲＋自然留白），這頁只是讓你挑選要不要、以及要哪幾支。</p>
+  <p class="hint">「Solo」以檔案原始峰值（約 −3 dBFS）播放；「−14 dB」「−18 dB」「−22 dB」把峰值壓到該 dBFS，接近片中與 −17 dBFS 人聲一起時的實際音量（預設：章節 −20、強調 −22）。</p>
+  <div class="bar">
+    <button id="all">依序播放全部（−18 dB）</button>
+    <label><input type="checkbox" id="theme"> 深色</label>
+  </div>
+  <div id="list"></div>
+  <h2>你的選擇</h2>
+  <p class="hint">按「留」或「刪」標記，結果存在這個瀏覽器裡；把下面的 JSON 複製回傳即可。</p>
+  <textarea id="out" readonly></textarea>
+</main>
+<script>
+  const SFX = [
+    ["chapter", "章節轉場（< 0.7 s，溫和）", [
+      ["chapter-soft", 0.316, "confirmation_001"], ["chapter-glass", 0.292, "glass_001"], ["chapter-bong", 0.132, "bong_001"]]],
+    ["emphasis", "強調／揭示（< 0.35 s，短促）", [
+      ["click-soft", 0.041, "click_003"], ["tick-light", 0.055, "tick_004"], ["tap-glass", 0.124, "glass_005"],
+      ["pop-subtle", 0.202, "drop_002"], ["pluck-light", 0.112, "pluck_001"]]],
+    ["step", "輕切換／步驟（< 0.25 s）", [["switch-clean", 0.168, "switch_002"], ["select-soft", 0.062, "select_002"]]],
+  ];
+  const FILE_PEAK = -3;
+  const GAINS = [["Solo", null], ["−14 dB", -14], ["−18 dB", -18], ["−22 dB", -22]];
+  const KEY = "enargeia-sfx-picks";
+  let picks = {};
+  try { picks = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch { picks = {}; }
+  const save = () => {
+    try { localStorage.setItem(KEY, JSON.stringify(picks)); } catch {}
+    const keep = Object.keys(picks).filter((k) => picks[k] === "keep");
+    const drop = Object.keys(picks).filter((k) => picks[k] === "drop");
+    document.getElementById("out").value = JSON.stringify({ keep, drop }, null, 2);
+  };
+  const play = (name, target) => {
+    const a = new Audio(`${name}.ogg`);
+    a.volume = target == null ? 1 : Math.min(1, Math.pow(10, (target - FILE_PEAK) / 20));
+    return a.play().then(() => a).catch(() => a);
+  };
+  const list = document.getElementById("list");
+  for (const [cat, title, items] of SFX) {
+    const h = document.createElement("h2");
+    h.textContent = `${title} · ${cat}`;
+    list.append(h);
+    for (const [name, dur, up] of items) {
+      const row = document.createElement("div");
+      row.className = "row";
+      row.innerHTML = `<div><div class="name">${name}</div><div class="meta">${dur.toFixed(3)} s · Kenney ${up}.wav</div></div><div class="btns"></div>`;
+      const btns = row.querySelector(".btns");
+      for (const [label, g] of GAINS) {
+        const b = document.createElement("button");
+        b.textContent = label;
+        b.onclick = () => play(name, g);
+        btns.append(b);
+      }
+      for (const [mark, label] of [["keep", "留"], ["drop", "刪"]]) {
+        const b = document.createElement("button");
+        b.textContent = label;
+        b.className = mark + (picks[name] === mark ? " on" : "");
+        b.onclick = () => {
+          picks[name] = picks[name] === mark ? undefined : mark;
+          if (!picks[name]) delete picks[name];
+          btns.querySelectorAll(".keep,.drop").forEach((x) => x.classList.toggle("on", picks[name] && x.classList.contains(picks[name])));
+          save();
+        };
+        btns.append(b);
+      }
+      list.append(row);
+    }
+  }
+  document.getElementById("all").onclick = async () => {
+    for (const [, , items] of SFX) for (const [name] of items) {
+      await play(name, -18);
+      await new Promise((r) => setTimeout(r, 900));
+    }
+  };
+  const themeBox = document.getElementById("theme");
+  themeBox.checked = matchMedia("(prefers-color-scheme: dark)").matches;
+  themeBox.onchange = () => (document.documentElement.dataset.theme = themeBox.checked ? "dark" : "light");
+  save();
+</script>
+</body>
+</html>

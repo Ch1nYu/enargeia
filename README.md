@@ -16,12 +16,14 @@ Enargeia builds on lessons learned in `C:\active\proj\explainer-lab` (`EXPLAINER
 1. **Evidence first (`FACTS.md`)**: Every claim and benchmark is sourced; every math step is recomputed by script; synthetic examples are explicitly tagged as illustrative.
 2. **HTML / SVG / GSAP + HyperFrames**: Plain web tech that coding agents write reliably, plays offline in any browser, and renders deterministically to MP4 when needed.
 3. **Dual editorial themes**: Warm `paper` (light notebook aesthetic) and `obsidian` (dark technical editorial), with strict semantic color encoding and no card walls.
-4. **Word-level cue sync + audio polish**: Forced timestamp alignment, cached TTS with cost gates, subtle BGM, chapter chimes, and intentional pauses.
+4. **Word-level cue sync + audio polish**: Forced timestamp alignment, cached TTS with cost gates, and intentional pauses. Default soundtrack is clean voice with natural silence; optional chimes / foley / BGM use real files only (a bundled CC0 kit in `assets/sfx/`), never synthesised audio.
 5. **Two-stage verification**: Automated `window.seek(t)` geometry/overlap/WCAG-contrast checks plus 3×4 contact-sheet visual review and a pilot approval gate before full rollout.
 
 ## Status
 
-`v0.2.0-alpha` — Phase 2 (2026-12-09): `narration.json` with pauses and `@cue「…」` anchors, hash-cached pluggable TTS (`fake`, offline Windows `sapi`; optional `edge`, `kokoro`; paid `gemini` behind `--dry-run` + `--yes`), local alignment (engine word boundaries → RMS pauses → flagged ratio fallback) into `timing.json` / ≤ 15-character `captions.json`, a mix with chapter chimes, ducked ambient/BGM bed and micro-foley, and sound in both the offline player and the HyperFrames MP4 (H.264 + AAC). See [`docs/PHASE2.md`](docs/PHASE2.md).
+Phase 2.5 (2026-12-09): voice-first default (no BGM / chime / foley), all programmatic BGM/SFX synthesis removed, and a curated 10-clip **CC0 1.0** Kenney SFX kit in `assets/sfx/` (`enargeia sfx` lists it; open `assets/sfx/audition.html` to listen). See [`docs/PHASE2.5.md`](docs/PHASE2.5.md).
+
+`v0.2.0-alpha` — Phase 2 (2026-12-09): `narration.json` with pauses and `@cue「…」` anchors, hash-cached pluggable TTS (`fake`, offline Windows `sapi`; optional `edge`, `kokoro`; paid `gemini` behind `--dry-run` + `--yes`), local alignment (engine word boundaries → RMS pauses → flagged ratio fallback) into `timing.json` / ≤ 15-character `captions.json`, a mix (voice levelling, optional chime / foley / ducked BGM file), and sound in both the offline player and the HyperFrames MP4 (H.264 + AAC). See [`docs/PHASE2.md`](docs/PHASE2.md).
 
 Phase 1 (2026-12-08): offline KaTeX math, four core primitives (`derivation`, `unit-grid`, `distribution`, `flow`), `enargeia audit` / `enargeia shots`, and a clean default HyperFrames cache on Windows. Phase 0 (skeleton + HyperFrames `0.10.23` Windows smoke test) is done.
 See [`docs/ARCHITECTURE-PLAN.md`](docs/ARCHITECTURE-PLAN.md) for the roadmap, [`docs/PHASE1.md`](docs/PHASE1.md) for Phase 1 results, and [`docs/PRIMITIVES.md`](docs/PRIMITIVES.md) for authoring.
@@ -45,7 +47,8 @@ Narrated film (offline, $0):
 node bin/enargeia.mjs tts fixtures/voiced-smoke --dry-run   # what would be synthesised, and the cost
 node bin/enargeia.mjs tts fixtures/voiced-smoke             # Windows SAPI; --engine fake elsewhere
 node bin/enargeia.mjs align fixtures/voiced-smoke
-node bin/enargeia.mjs mix fixtures/voiced-smoke
+node bin/enargeia.mjs mix fixtures/voiced-smoke             # voice only by default
+node bin/enargeia.mjs sfx                                    # bundled CC0 SFX presets (optional)
 node bin/enargeia.mjs render fixtures/voiced-smoke --theme paper --quality draft
 ```
 
@@ -55,9 +58,10 @@ On Windows, HyperFrames' Chrome lives in `%USERPROFILE%\.enargeia\hyperframes` u
 
 | Path | Purpose |
 | :--- | :--- |
-| `bin/enargeia.mjs` | CLI: `doctor`, `build`, `check`, `audit`, `shots`, `render`, `tts`, `align`, `mix` |
+| `bin/enargeia.mjs` | CLI: `doctor`, `build`, `check`, `audit`, `shots`, `render`, `tts`, `align`, `mix`, `sfx` |
 | `src/narration.mjs`, `src/tts.mjs`, `src/sapi.ps1` | narration format + caption splitting, cached TTS adapters, SAPI bridge |
 | `src/align.mjs`, `src/timeref.mjs`, `src/mix.mjs`, `src/wav.mjs` | alignment, `@cue` / `line:` / `chapter:` time references, mixer + audio gate, WAV I/O |
+| `src/sfx.mjs`, `assets/sfx/` | CC0 SFX preset catalog + mix validation; clips, `CREDITS.md`, offline `audition.html` |
 | `src/build.mjs`, `src/math.mjs`, `src/primitives.mjs` | build pipeline, build-time KaTeX, primitive expansion |
 | `src/audit.mjs`, `src/shots.mjs`, `src/timeline.mjs` | seek-time audit, 3×4 contact sheets, sampling plans |
 | `src/hyperframes.mjs`, `src/doctor.mjs`, `src/browser.mjs`, `src/fonts.mjs` | HyperFrames wrapper + clean cache, toolchain doctor, Chrome driver, font subsetting |

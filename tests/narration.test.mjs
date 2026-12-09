@@ -53,6 +53,18 @@ test("captions: a long clause without punctuation splits evenly; English <= 8 wo
   for (const x of mixed) assert.ok(captionUnits(x.text, "zh-TW") <= 15, x.text);
 });
 
+test("narration mix block: voice-only default, real sounds only", () => {
+  const base = { chapters: [{ lines: ["一句。"] }] };
+  assert.deepEqual(normalizeNarration(base).mix, {});
+  const ok = normalizeNarration({ ...base, mix: { chime: "chapter-glass", bgm: "music/bed.mp3", foley: [{ at: "@x", sound: "tick-light" }, { at: 1, kind: "sfx/my.wav" }] } });
+  assert.equal(ok.mix.chime, "chapter-glass");
+  assert.throws(() => normalizeNarration({ ...base, mix: { bgm: "ambient" } }), /does not synthesise background music/);
+  assert.throws(() => normalizeNarration({ ...base, mix: { chime: "triad" } }), /mix\.chime: unknown SFX preset "triad"/);
+  assert.throws(() => normalizeNarration({ ...base, mix: { foley: [{ at: "@x", kind: "drop" }] } }), /mix\.foley\[0\]\.sound: unknown SFX preset "drop"/);
+  assert.throws(() => normalizeNarration({ ...base, mix: { foley: [{ sound: "tick-light" }] } }), /mix\.foley\[0\]\.at is required/);
+  assert.throws(() => normalizeNarration({ ...base, mix: { bgm: 3 } }), /mix\.bgm must be "none" or a path/);
+});
+
 const TIMING = {
   duration: 30,
   chapters: [{ id: "c1", label: "01", start: 0, end: 12 }, { id: "c2", label: "02", start: 12, end: 30 }],

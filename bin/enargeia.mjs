@@ -42,9 +42,14 @@ Narration (narration.json -> audio/, timing.json, captions.json):
       --aligner auto|boundary|rms|ratio|whisper  (default auto: engine word boundaries,
                                    else 20 ms RMS pause mapping, else ratio = fallback)
       --pronunciation              With --aligner whisper: audio/pronunciation-report.json
-  mix <projectDir>                 audio/master.wav + master.m4a: voice + chapter chimes +
-                                   ducked bed + micro-foley; peak / silence / length gate
-      --bgm ambient|<file>|none  --no-chime  --duck-db <dB>  --duck-mode envelope|sidechain
+  mix <projectDir>                 audio/master.wav + master.m4a; default = voice only with
+                                   natural silence. Optional real sounds only (never
+                                   synthesised): chapter chime, micro-foley at cues, ducked
+                                   BGM file; peak / silence / length gate
+      --bgm <file>|none  --chime <preset|file>  --no-chime
+      --duck-db <dB>  --duck-mode envelope|sidechain
+  sfx [--json]                     List the bundled CC0 1.0 SFX presets (assets/sfx/,
+                                   audition page: assets/sfx/audition.html)
   build/check/audit/render use timing.json, captions.json and audio/master.m4a when present
       --audio auto|embed|external|none   Player soundtrack (default auto = embed)
 
@@ -78,6 +83,7 @@ const { values, positionals } = parseArgs({
     pronunciation: { type: "boolean" },
     "whisper-model": { type: "string", default: "small" },
     bgm: { type: "string" },
+    chime: { type: "string" },
     "no-chime": { type: "boolean" },
     "duck-db": { type: "string" },
     "duck-mode": { type: "string" },
@@ -162,18 +168,33 @@ async function main() {
       const { mixProject } = await import("../src/mix.mjs");
       const overrides = {};
       if (values.bgm != null) overrides.bgm = values.bgm === "none" ? false : values.bgm;
+      if (values.chime != null) overrides.chime = values.chime;
       if (values["no-chime"]) overrides.chime = false;
       if (values["duck-db"] != null) overrides.duckDb = Number(values["duck-db"]);
       if (values["duck-mode"] != null) {
         if (!["envelope", "sidechain"].includes(values["duck-mode"])) fail("--duck-mode must be envelope|sidechain", 2);
         overrides.duckMode = values["duck-mode"];
       }
-      const r = mixProject(target, { overrides });
+      let r;
+      try {
+        r = mixProject(target, { overrides });
+      } catch (e) {
+        fail(e.message, /invalid mix settings|invalid narration|unknown SFX preset|not found/.test(e.message) ? 2 : 1);
+      }
       const b = r.report.bed;
       console.log(`mixed ${r.report.duration} s -> ${r.master} + ${path.basename(r.m4a)}`);
-      console.log(`  chimes at ${r.report.chimes.join(", ") || "—"} s · foley ${r.report.settings.foley.length} · bed ${b ? `${b.source}, duck ${b.mode} ${b.measured?.depthDb ?? "?"} dB` : "off"}`);
+      console.log(`  chime ${r.report.chimeSound ?? "off"}${r.report.chimes.length ? ` at ${r.report.chimes.join(", ")} s` : ""} · foley ${r.report.settings.foley.length} · bed ${b ? `${b.source}, duck ${b.mode} ${b.measured?.depthDb ?? "?"} dB` : "off"}`);
       printQuality(r.report.quality);
       process.exitCode = r.report.quality.ok ? 0 : 1;
+      return;
+    }
+    case "sfx": {
+      const { listSfx, SFX_DIR } = await import("../src/sfx.mjs");
+      const rows = listSfx();
+      if (values.json) return console.log(JSON.stringify({ dir: SFX_DIR, license: "CC0-1.0", presets: rows }, null, 2));
+      console.log(`bundled SFX presets (CC0 1.0, Kenney) in ${SFX_DIR}`);
+      for (const p of rows) console.log(`  ${p.name.padEnd(14)} ${p.category.padEnd(9)} ${p.duration.toFixed(3)} s   ${p.file}`);
+      console.log("use as mix.chime, mix.foley[].sound; audition: assets/sfx/audition.html");
       return;
     }
     case "build": {

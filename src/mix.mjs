@@ -3,106 +3,47 @@
 // Stems are laid out in Node (sample exact, from timing.json), every line is
 // resampled by ffmpeg, and ffmpeg sums the stems and encodes AAC:
 //   voice  every line at its timing.json start, levelled to ~-20 dBFS RMS
-//   bed    optional ambient pad (generated here) or a local BGM file, ducked
-//          ~20 dB under the voice (envelope from timing, or ffmpeg sidechain)
-//   fx     chapter chimes (warm rolled triad) and optional micro-foley at cues
-// All generated sounds are original, synthesised from sine/noise formulas.
+//   bed    optional real local BGM file (looped, faded), ducked ~20 dB under
+//          the voice (envelope from timing, or ffmpeg sidechain)
+//   fx     optional chapter chime and micro-foley at cues
+// Default: voice only, with natural silence between lines and chapters.
+// Enargeia never synthesises music or sound effects: chime/foley/bgm are real
+// audio files, either bundled CC0 presets (assets/sfx/, see src/sfx.mjs) or
+// local paths. Their level is only scaled (peak / RMS) and ducked.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { loadNarration } from "./narration.mjs";
+import { DEFAULT_CHIME, mixErrors, resolveSound } from "./sfx.mjs";
 import { resolveTimeExpr } from "./timeref.mjs";
 import { dbfs, decodeWav, fromDb, readWav, rmsWindows, writeWav } from "./wav.mjs";
 
 export const SR = 48000;
 export const MIX_DEFAULTS = {
   voiceRmsDb: -17, // speech RMS target (~-18..-16 LUFS integrated for a narrated film)
-  chime: true,
+  chime: false, // false | "<CC0 preset>" | "<path to a local audio file>" (true = "chapter-soft")
   chimeFirst: false,
-  chimeGainDb: -20,
-  bgm: false, // false | "ambient" | "<path to a local audio file>"
+  chimeGainDb: -20, // chime peak, dBFS
+  bgm: "none", // "none" | false | "<path to a local audio file>"
   bgmGainDb: -27, // bed level while nobody speaks
   duckDb: 20, // how far the bed drops under the voice
   duckMode: "envelope", // "envelope" | "sidechain"
-  foley: [], // [{ at: "@cue" | seconds, kind: "click" | "drop", gainDb }]
+  foley: [], // [{ at: "@cue" | seconds, sound: "<CC0 preset>" | "<file>", gainDb? }] ("kind" = alias of "sound")
+  foleyGainDb: -22, // default foley peak, dBFS
   peakCeilingDb: -1,
 };
 
 const r3 = (x) => Math.round(x * 1000) / 1000;
 const ff = (args) => spawnSync("ffmpeg", ["-hide_banner", "-v", "error", "-y", ...args], { encoding: "utf8", windowsHide: true, timeout: 600_000 });
 
-// ---------------------------------------------------------- synthesis ----
+// ------------------------------------------------------------- sounds ----
 
-/** Warm rolled major triad (F4-A4-C5 + soft octave), ~1.6 s, peak = gainDb. */
-export function synthChime(gainDb = -20, sr = SR) {
-  const dur = 1.8;
-  const n = Math.round(dur * sr);
-  const out = new Float32Array(n);
-  const notes = [349.23, 440.0, 523.25, 698.46];
-  notes.forEach((f, k) => {
-    const delay = Math.round(k * 0.045 * sr);
-    const amp = k === 3 ? 0.35 : 1;
-    for (let i = delay; i < n; i++) {
-      const t = (i - delay) / sr;
-      const env = Math.min(1, t / 0.012) * Math.exp(-t / 0.55);
-      out[i] += amp * env * (Math.sin(2 * Math.PI * f * t) + 0.18 * Math.sin(4 * Math.PI * f * t) + 0.04 * Math.sin(6 * Math.PI * f * t));
-    }
-  });
-  return normalizePeak(out, gainDb);
-}
-
-/** Micro-foley: "click" (soft tick) or "drop" (water-drop blip). */
-export function synthFoley(kind = "click", gainDb = -24, sr = SR) {
-  if (kind === "drop") {
-    const n = Math.round(0.16 * sr);
-    const out = new Float32Array(n);
-    let phase = 0;
-    for (let i = 0; i < n; i++) {
-      const t = i / sr;
-      const f = 1500 * Math.exp(-t / 0.05) + 520;
-      phase += (2 * Math.PI * f) / sr;
-      out[i] = Math.min(1, t / 0.003) * Math.exp(-t / 0.035) * Math.sin(phase);
-    }
-    return normalizePeak(out, gainDb);
-  }
-  const n = Math.round(0.03 * sr);
-  const out = new Float32Array(n);
-  let seed = 12345;
-  let prev = 0;
-  for (let i = 0; i < n; i++) {
-    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-    const noise = seed / 0x3fffffff - 1;
-    const hp = noise - prev; // crude high-pass: a tick, not a thump
-    prev = noise;
-    out[i] = Math.exp(-i / sr / 0.004) * (0.6 * hp + 0.4 * Math.sin((2 * Math.PI * 2400 * i) / sr));
-  }
-  return normalizePeak(out, gainDb);
-}
-
-/** Very soft ambient pad: slow, detuned A-major drone with breathing LFOs. */
-export function synthAmbient(duration, sr = SR) {
-  const n = Math.round(duration * sr);
-  const out = new Float32Array(n);
-  const voices = [
-    [110.0, 1.0, 0.0],
-    [110.35, 0.6, 1.3],
-    [164.81, 0.55, 2.1],
-    [220.0, 0.4, 0.7],
-    [277.18, 0.22, 3.3],
-    [329.63, 0.16, 4.0],
-  ];
-  for (let i = 0; i < n; i++) {
-    const t = i / sr;
-    let s = 0;
-    for (const [f, a, ph] of voices) s += a * (0.75 + 0.25 * Math.sin(2 * Math.PI * 0.07 * t + ph)) * Math.sin(2 * Math.PI * f * t + ph);
-    out[i] = s;
-  }
-  // 2 s fade in, 2.5 s fade out
-  const fi = Math.min(n, 2 * sr);
-  const fo = Math.min(n, 2.5 * sr);
-  for (let i = 0; i < fi; i++) out[i] *= i / fi;
-  for (let i = 0; i < fo; i++) out[n - 1 - i] *= i / fo;
-  return out;
+/** Decode a real audio file (preset or local path) to mono 48 kHz samples via ffmpeg. */
+function decodeSound(file, tmpDir, tag) {
+  const tmp = path.join(tmpDir, `sfx-${tag}.wav`);
+  const r = ff(["-i", file, "-ac", "1", "-ar", String(SR), "-c:a", "pcm_s16le", tmp]);
+  if (r.status !== 0) throw new Error(`ffmpeg could not read ${file}: ${r.stderr}`);
+  return readWav(tmp).samples;
 }
 
 function normalizePeak(a, gainDb) {
@@ -167,6 +108,9 @@ export function mixProject(projectDir, { overrides = {} } = {}) {
   if (!existsSync(tfile)) throw new Error(`missing ${tfile}: run \`enargeia align ${projectDir}\` first`);
   const timing = JSON.parse(readFileSync(tfile, "utf8"));
   const cfg = { ...MIX_DEFAULTS, ...nar.mix, ...overrides };
+  const errs = mixErrors(cfg);
+  if (errs.length) throw new Error(`invalid mix settings:\n  - ${errs.join("\n  - ")}`);
+  const bgmOn = cfg.bgm && cfg.bgm !== "none";
   const D = timing.duration;
   const n = Math.round(D * SR);
   const out = path.join(dir, "audio", "mix");
@@ -194,20 +138,14 @@ export function mixProject(projectDir, { overrides = {} } = {}) {
   // bed stem
   let bed = null;
   let bedSource = null;
-  if (cfg.bgm) {
-    if (cfg.bgm === "ambient") {
-      bed = synthAmbient(D);
-      bedSource = "ambient (generated)";
-    } else {
-      const file = path.resolve(dir, cfg.bgm);
-      if (!existsSync(file)) throw new Error(`bgm file not found: ${file}`);
-      const tmp = path.join(out, "bgm-src.wav");
-      const r = ff(["-stream_loop", "-1", "-i", file, "-t", String(D), "-ac", "1", "-ar", String(SR), "-af", `afade=t=in:d=2,afade=t=out:st=${Math.max(0, D - 2.5)}:d=2.5`, tmp]);
-      if (r.status !== 0) throw new Error(`ffmpeg could not read bgm ${file}: ${r.stderr}`);
-      bed = new Float32Array(n);
-      bed.set(readWav(tmp).samples.subarray(0, n));
-      bedSource = path.relative(dir, file);
-    }
+  if (bgmOn) {
+    const { file, source } = resolveSound(cfg.bgm, dir, "mix.bgm");
+    const tmp = path.join(out, "bgm-src.wav");
+    const r = ff(["-stream_loop", "-1", "-i", file, "-t", String(D), "-ac", "1", "-ar", String(SR), "-af", `afade=t=in:d=2,afade=t=out:st=${Math.max(0, D - 2.5)}:d=2.5`, tmp]);
+    if (r.status !== 0) throw new Error(`ffmpeg could not read bgm ${file}: ${r.stderr}`);
+    bed = new Float32Array(n);
+    bed.set(readWav(tmp).samples.subarray(0, n));
+    bedSource = source;
     // level: RMS of the bed = bgmGainDb
     const k = fromDb(cfg.bgmGainDb) / Math.max(1e-9, rmsOf(bed));
     for (let i = 0; i < n; i++) bed[i] *= k;
@@ -220,8 +158,11 @@ export function mixProject(projectDir, { overrides = {} } = {}) {
   // fx stem: chimes + foley
   const fx = new Float32Array(n);
   const chimes = [];
+  let chimeSource = null;
   if (cfg.chime) {
-    const c = synthChime(cfg.chimeGainDb);
+    const { file, source } = resolveSound(cfg.chime === true ? DEFAULT_CHIME : cfg.chime, dir, "mix.chime");
+    chimeSource = source;
+    const c = normalizePeak(decodeSound(file, out, "chime"), cfg.chimeGainDb);
     timing.chapters.forEach((ch, i) => {
       if (i === 0 && !cfg.chimeFirst) return;
       const at = i === 0 ? Math.max(0, timing.lines[0].start - 0.5) : ch.start + 0.05;
@@ -230,11 +171,13 @@ export function mixProject(projectDir, { overrides = {} } = {}) {
     });
   }
   const foley = [];
-  for (const f of cfg.foley || []) {
+  (cfg.foley || []).forEach((f, i) => {
     const at = resolveTimeExpr(f.at, timing);
-    add(fx, synthFoley(f.kind || "click", f.gainDb ?? -24), at);
-    foley.push({ at: r3(at), kind: f.kind || "click" });
-  }
+    const { file, source } = resolveSound(f.sound ?? f.kind, dir, `mix.foley[${i}].sound`);
+    const gainDb = f.gainDb ?? cfg.foleyGainDb;
+    add(fx, normalizePeak(decodeSound(file, out, `foley-${i}`), gainDb), at);
+    foley.push({ at: r3(at), sound: source, gainDb });
+  });
 
   writeWav(path.join(out, "voice.wav"), voice, SR);
   writeWav(path.join(out, "fx.wav"), fx, SR);
@@ -276,6 +219,7 @@ export function mixProject(projectDir, { overrides = {} } = {}) {
     voice: { lines: timing.lines.length, gainDb: r3(dbfs(vGain)) },
     bed: bed ? { source: bedSource, levelDb: cfg.bgmGainDb, duckDb: cfg.duckDb, mode: cfg.duckMode, measured: duck } : null,
     chimes,
+    chimeSound: chimeSource,
     masterGainDb: r3(masterGainDb),
     files: { master: path.relative(dir, master), m4a: path.relative(dir, m4a) },
     quality,

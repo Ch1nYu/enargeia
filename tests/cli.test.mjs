@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { CLI, SMOKE } from "./helpers.mjs";
+import { CLI, copyProject, editNarration, SMOKE } from "./helpers.mjs";
 
 const run = (...args) =>
   spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", windowsHide: true, timeout: 120_000 });
@@ -12,7 +12,7 @@ const run = (...args) =>
 test("--help lists every command", () => {
   const r = run("--help");
   assert.equal(r.status, 0, r.stderr);
-  for (const word of ["doctor", "build <projectDir>", "--theme paper|obsidian", "check", "audit <projectDir>", "shots <projectDir>", "3x4", "render", "tts <projectDir>", "--dry-run", "--yes", "align <projectDir>", "--aligner", "mix <projectDir>", "--audio"]) {
+  for (const word of ["doctor", "build <projectDir>", "--theme paper|obsidian", "check", "audit <projectDir>", "shots <projectDir>", "3x4", "render", "tts <projectDir>", "--dry-run", "--yes", "align <projectDir>", "--aligner", "mix <projectDir>", "--chime <preset|file>", "sfx [--json]", "--audio"]) {
     assert.ok(r.stdout.includes(word), `help mentions ${word}`);
   }
 });
@@ -79,3 +79,19 @@ test(
     assert.match(byName.chrome.detail, /[\\/]\.enargeia[\\/]hyperframes[\\/].*\(sandbox ok\)$/);
   },
 );
+
+test("sfx lists the bundled CC0 presets; mix rejects synthesised BGM with exit 2", () => {
+  const r = run("sfx", "--json");
+  assert.equal(r.status, 0, r.stderr);
+  const j = JSON.parse(r.stdout);
+  assert.equal(j.license, "CC0-1.0");
+  assert.ok(j.presets.some((p) => p.name === "chapter-soft" && p.category === "chapter"));
+  for (const p of j.presets) assert.ok(existsSync(p.path), p.path);
+  const text = run("sfx");
+  assert.match(text.stdout, /tick-light\s+emphasis/);
+  const d = copyProject();
+  editNarration(d, (n) => (n.mix = { bgm: "ambient" }));
+  const m = run("mix", d);
+  assert.equal(m.status, 2);
+  assert.match(m.stderr, /does not synthesise background music/);
+});

@@ -6,7 +6,7 @@
 //     "chapters": [ { "id": "c1", "label": "01 不純度", "lines": [
 //         { "id": "s1.1", "text": "一個節點裡，@mix「類別混得越雜」[pause 0.4s]就越不純。", "pauseAfter": 0.6 },
 //         "a plain string is a line too" ] } ],
-//     "mix": { … see src/mix.mjs } }
+//     "mix": { … optional; see src/mix.mjs (default: voice only, natural silence) } }
 //
 // Inline markup (stripped from the spoken text):
 //   [pause 0.5s] | [pause 500ms] | [pause 0.5]   deliberate silence inside a line
@@ -14,6 +14,7 @@
 //   @「text」      cue anchor named by its own text
 import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
+import { mixErrors } from "./sfx.mjs";
 
 export const LANGS = ["zh-TW", "en"];
 export const TIMING_DEFAULTS = { leadIn: 0.5, pauseAfter: 0.35, chapterGap: 0.9, tail: 1.0 };
@@ -104,6 +105,7 @@ export function normalizeNarration(raw) {
     });
     return { id: cid, label: ch.label ?? cid, lang: clang, lines };
   });
+  errors.push(...mixErrors(raw.mix || {}));
   if (errors.length) throw new Error(`invalid narration.json:\n  - ${errors.join("\n  - ")}`);
   return { lang, tts, timing, chapters, lines: chapters.flatMap((c) => c.lines), mix: raw.mix || {} };
 }
