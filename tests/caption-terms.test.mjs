@@ -76,3 +76,19 @@ test("authored terms win over overlapping guesses and explicit breaks win inside
   assert.deepEqual(caps.map((c) => c.text), ["我們用最大概似", "估計法擬合模型"]);
   assert.deepEqual(validateCaptions(caps, { lines: new Map([["lecture", line]]) }), []);
 });
+
+test("a caption cut inside a sentence-level engine boundary keeps its own time", () => {
+  const line = { ...parseLineText("新的一天進來，由上往下比對，[br]第一條符合的規則說了算。陰天又強風，第一條就符合，判成打球。"), lang: "zh-TW", pauses: [] };
+  // edge-tts reports whole sentences, not words
+  const words = [
+    { text: "新的一天進來，由上往下比對，第一條符合的規則說了算。", start: 0.1, end: 5.94 },
+    { text: "陰天又強風，第一條就符合，判成打球。", start: 5.89, end: 10.5 },
+  ];
+  const alignment = alignLine(line, { samples: new Float32Array(8000 * 11), sampleRate: 8000 }, words, "auto");
+  assert.equal(alignment.method, "boundary");
+  const [first, second, third] = alignment.captions;
+  assert.equal(second.text, "第一條符合的規則說了算");
+  assert.ok(second.start > first.start + 1 && second.start < 5.0, `mid-sentence cut at ${second.start}`);
+  assert.ok(second.end - second.start > 1, `caption lasts ${second.end - second.start} s`);
+  assert.ok(Math.abs(third.start - 5.85) < 0.1, `sentence cut stays on the boundary: ${third.start}`);
+});

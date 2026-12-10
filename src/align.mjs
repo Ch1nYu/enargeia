@@ -135,10 +135,19 @@ export function alignLine(line, audio, words, aligner = "auto") {
     }
     anchors.push({ c: spoken.length, t: Math.max(speechEnd, anchors[anchors.length - 1].t) });
     cutTimes = cuts.map((cut) => {
+      // Snap to the next boundary only when nothing but punctuation lies between; a
+      // cut inside a sentence-level boundary (edge-tts) is placed by weight instead,
+      // else every caption before the next sentence collapses to zero length.
       const w = mapped.find((m) => m.charStart >= cut.c);
-      const tw = w ? w.start : interp(spoken, anchors, cut.c);
-      const s = sp.silences.find((x) => x.end >= tw - 0.3 && x.end <= tw + 0.12);
-      return s ? (s.start + s.end) / 2 : Math.max(0, tw - 0.04);
+      if (w && weightOf(spoken.slice(cut.c, w.charStart)) === 0) {
+        const s = sp.silences.find((x) => x.end >= w.start - 0.3 && x.end <= w.start + 0.12);
+        return s ? (s.start + s.end) / 2 : Math.max(0, w.start - 0.04);
+      }
+      const tw = interp(spoken, anchors, cut.c);
+      const near = sp.silences
+        .filter((x) => Math.abs((x.start + x.end) / 2 - tw) <= 0.6)
+        .sort((a, b) => Math.abs((a.start + a.end) / 2 - tw) - Math.abs((b.start + b.end) / 2 - tw))[0];
+      return near ? (near.start + near.end) / 2 : tw;
     });
   } else if (aligner === "boundary" || aligner === "whisper") {
     notes.push(`no usable word boundaries for ${aligner}; using RMS`);
