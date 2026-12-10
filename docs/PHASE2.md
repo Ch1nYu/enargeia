@@ -68,7 +68,7 @@ Per line, in order:
 
 `--aligner rms|ratio|boundary|whisper` forces a tier. With `--aligner whisper --pronunciation`, `audio/pronunciation-report.json` lists latin technical terms the ASR did not hear and CJK runs that differ after folding common homophones (的/得/地, 在/再, 他/她/它, …). faster-whisper is not installed on this machine, so this path is untested.
 
-Captions: clauses end at punctuation and inline pauses, pack greedily up to **15 units** (a CJK character = 1, a latin word = 2) or **8 words** for `en`, never across a deliberate pause, and a clause still too long splits evenly at word boundaries. Trailing `，。、` are dropped. A caption holds through gaps ≤ 0.4 s.
+Captions (superseded by the semantic segmenter in [COMPOSITION-CAPTIONS.md](COMPOSITION-CAPTIONS.md)): clauses end at punctuation and inline pauses, pack greedily up to **15 units** (a CJK character = 1, a latin word = 2) or **8 words** for `en`, never across a deliberate pause, and a clause still too long splits evenly at word boundaries. Trailing `，。、` are dropped. A caption holds through gaps ≤ 0.4 s.
 
 Outputs: `timing.json` (lines with wav and voice start/end, chapters, `cues` in absolute seconds), `captions.json`, `audio/align-report.json` (method per line, fallback count). `align` refuses to run if `narration.json` changed after the last `tts`.
 

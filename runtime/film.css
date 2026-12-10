@@ -202,6 +202,13 @@ svg.draw path, svg.draw line { fill: none; stroke: var(--ink-soft); stroke-width
 .en-stage > .en-prim { position: absolute; }
 .en-prim [data-in] { position: absolute; }
 
+/* layout primitives (src/layout.mjs): areas place their children in normal
+   flow; sizes and gaps are computed at build time from the stage size. */
+.en-layout { box-sizing: border-box; }
+.en-area { position: relative; box-sizing: border-box; min-width: 0; min-height: 0; }
+.en-area > * { position: relative; flex: none; margin: 0; }
+.en-stack > * { grid-area: 1 / 1; }
+
 /* derivation: one CSS grid, rows share the column widths (subgrid), so the
    "=" of every line starts on the same x. */
 .en-derivation {

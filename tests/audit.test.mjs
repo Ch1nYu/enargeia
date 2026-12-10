@@ -136,6 +136,32 @@ test("collision: an object moving through another mid-transition fails; emerge i
   assert.ok(!r.findings.some((f) => f.code === "clearance" && /#rock|#runner/.test(f.message)), "settled frames keep their distance");
 });
 
+test("composition: a lopsided scene, cramped blocks and HTML math fail; the same parts in <en-layout> pass", { timeout: 300_000 }, async () => {
+  const bad = project(
+    "lopsided",
+    BASE,
+    `<div id="g" style="left: 140px; top: 230px;" data-in="none">
+  <div class="label" data-block="a">左上角</div>
+  <div class="label" data-block="b" style="margin-top: 8px;">擠在一起</div>
+</div>
+<div class="label" style="left: 140px; top: 420px;" data-in="none">x² + y²</div>`,
+  );
+  const r = await auditFilm({ built: bad.built, browser });
+  const errs = codes(r);
+  for (const c of ["balance", "block_gap", "math_markup"]) assert.ok(errs.includes(c), `${c} fires: ${errs}`);
+  const good = project(
+    "composed",
+    BASE,
+    `<en-layout id="L" dir="row" gap="160">
+  <en-area id="A"><div class="label">左邊的圖</div></en-area>
+  <en-area id="B"><en-tex id="f">x^{2} + y^{2}</en-tex></en-area>
+</en-layout>`,
+  );
+  const r2 = await auditFilm({ built: good.built, browser });
+  const comp = r2.findings.filter((f) => ["balance", "occupancy", "block_gap", "math_markup"].includes(f.code));
+  assert.deepEqual(comp, [], JSON.stringify(comp, null, 1));
+});
+
 test("CLI: audit writes checks/audit-report.md and exits 1 on errors, 0 when clean", { timeout: 300_000 }, () => {
   const bad = project("cli-bad", BASE, `<div class="label" style="left: 900px; top: 120px; box-shadow: 0 2px 4px #000" data-in="none">陰影卡片</div>`);
   const r = spawnSync(process.execPath, [CLI, "audit", bad.dir, "--theme", "paper"], { encoding: "utf8", windowsHide: true, timeout: 240_000 });

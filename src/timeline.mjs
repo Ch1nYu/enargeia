@@ -95,3 +95,25 @@ export function shotPlan(scene, motion, { perSheet = 12 } = {}) {
   }
   return picks.sort((a, b) => a.t - b.t);
 }
+
+/**
+ * Held compositions: every stretch >= min s in which nothing on the stage
+ * moves (captions excluded). Returns the time 0.2 s before each hold ends,
+ * the frame a viewer has been looking at longest.
+ */
+export function holdFrames(scene, motion, min = 1.5) {
+  const wins = motion.filter((m) => m.kind !== "caption" && m.end > m.start).map((m) => [m.start, m.end]).sort((a, b) => a[0] - b[0]);
+  const merged = [];
+  for (const w of wins) {
+    const last = merged[merged.length - 1];
+    if (last && w[0] <= last[1]) last[1] = Math.max(last[1], w[1]);
+    else merged.push([...w]);
+  }
+  const out = [];
+  let from = 0;
+  for (const [a, b] of [...merged, [scene.duration, scene.duration]]) {
+    if (a - from >= min) out.push(Math.round((a - 0.2) * 1000) / 1000);
+    from = Math.max(from, b);
+  }
+  return out.filter((t) => t >= 0 && t <= scene.duration);
+}

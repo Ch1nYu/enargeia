@@ -71,7 +71,7 @@ const escapeAttr = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "
 /** <span class="en-tex"> wrapper with the TeX source as its accessible name. */
 export function texSpan(tex, { display = true, cls = "" } = {}) {
   const src = decodeEntities(String(tex)).trim();
-  return `<span class="en-tex${cls ? ` ${cls}` : ""}" role="img" aria-label="${escapeAttr(src)}">${renderTex(src, { display })}</span>`;
+  return `<span class="en-tex${cls ? ` ${cls}` : ""}" data-math="${display ? "display" : "inline"}" role="img" aria-label="${escapeAttr(src)}">${renderTex(src, { display })}</span>`;
 }
 
 /**

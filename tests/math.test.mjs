@@ -27,7 +27,7 @@ test("semantic macros map to theme classes; anything else is refused", () => {
 
 test("<en-tex> expands in place, keeps attributes, decodes entities", () => {
   const out = expandTex(`<p>x <en-tex inline id="a" class="formula" data-at="1">a &lt; b</en-tex> y</p>`);
-  assert.match(out, /<span id="a" data-at="1" class="en-tex formula" role="img" aria-label="a &lt; b">/);
+  assert.match(out, /<span id="a" data-at="1" class="en-tex formula" data-math="inline" role="img" aria-label="a &lt; b">/);
   assert.ok(!out.includes("<en-tex"));
   assert.ok(out.includes("&lt;"), "the < glyph is escaped in the output");
   assert.equal(texSpan("x").includes("displaystyle"), false);

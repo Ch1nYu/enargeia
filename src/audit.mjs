@@ -27,7 +27,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { openFilm, serializeState, statesAt } from "./browser.mjs";
-import { beatWindows, collectMotion, isSettled } from "./timeline.mjs";
+import { beatWindows, collectMotion, holdFrames, isSettled } from "./timeline.mjs";
+import { auditCaptions } from "./captions.mjs";
 
 export const STAGE = { x0: 120, x1: 1800, y0: 210, y1: 860 };
 export const ZONES = { header: [56, 180], stage: [210, 860], footnote: [860, 890], caption: [890, 1030] };
@@ -37,6 +38,12 @@ const OVERLAP_MIN = 1.5; // px: ink boxes must intersect by more than this in x 
 export const CLEAR_MIN = 48; // px: breathing room between actor groups (EXPLAINER-STANDARD grid gutter x 2)
 export const VISIBLE_MIN = 0.15; // effective opacity above which a group counts as on screen
 export const MOTION_STEP = 0.1; // s: sampling step inside every motion window
+export const BLOCK_GAP = 32; // px: breathing room between blocks inside one actor group
+export const FORMULA_GAP = 40; // px: a display formula vs any figure mark (bar, stroke, image)
+export const FORMULA_TEXT_GAP = 24; // px: a display formula vs other text
+export const BALANCE = { warn: 0.2, error: 0.4 }; // |centroid offset| / half-stage
+export const HOLE = { union: 0.3, stage: 0.14 }; // largest empty rectangle inside the content box
+export const CROWD = { error: 0.12, warn: 0.25 }; // vertical gap between stacked labels / font size
 
 // ---------------------------------------------------------- in-page probe --
 
@@ -103,10 +110,29 @@ export function probeFrame(opts = {}) {
     }
     return null;
   };
+  // Blocks: semantic sub-groups inside one actor group (the outermost
+  // [data-block] / layout cell / primitive / display formula / image below it).
+  const BLOCK_SEL = "[data-block], .en-area, .en-prim, [data-math=display], img, video, canvas";
+  const blockNames = new Map();
+  const blockOf = (el, u) => {
+    let found = null;
+    for (let n = el; n && n !== u && n !== stage; n = n.parentElement) if (n.matches(BLOCK_SEL)) found = n;
+    if (!found) return null;
+    if (!blockNames.has(found)) blockNames.set(found, found.id ? `#${found.id}` : `${describe(found)}~${blockNames.size + 1}`);
+    return blockNames.get(found);
+  };
+  const MATH_SEL = "[data-math=display], .en-derivation";
+  const mathRoots = [...stage.querySelectorAll(MATH_SEL)].filter((m) => !m.parentElement.closest(MATH_SEL));
+  const mathOf = (el) => {
+    const m = el.closest(MATH_SEL);
+    if (!m) return -1;
+    return mathRoots.findIndex((r) => r.contains(m));
+  };
   const unitInfo = (el) => {
     if (!el.closest(".en-stage")) return {};
-    const uid = unitId(unitEl(el));
-    return { unit: uid, emerge: uid ? emergeOf(el, uid) : null };
+    const u = unitEl(el);
+    const uid = unitId(u);
+    return { unit: uid, emerge: uid ? emergeOf(el, uid) : null, block: u ? blockOf(el, u) : null, math: mathOf(el) };
   };
   const binds = {};
   for (const el of stage.querySelectorAll("[data-bind]")) {
@@ -162,6 +188,7 @@ export function probeFrame(opts = {}) {
       bottom: Math.max(...rects.map((x) => x.bottom)),
     };
     const inMath = !!el.closest(".katex");
+    const plainMath = !inMath && zoneOf(el) === "stage" && (!!el.closest("sub, sup") || /[√∑∫∏ᵢⱼₖₙₘₓ₀-₉⁰¹²³⁴-⁹⁺⁻]/u.test(raw));
     const script = inMath ? !!el.closest(".mtight") : el.closest("sub,sup") != null;
     const color = parseColor(cs.color) || [0, 0, 0, 1];
     const bg = bgOf(el);
@@ -177,6 +204,7 @@ export function probeFrame(opts = {}) {
       bold: Number(cs.fontWeight) >= 600,
       script,
       inMath,
+      plainMath,
       opacity: Math.round(opacity * 1000) / 1000,
       color,
       bg,
@@ -190,15 +218,17 @@ export function probeFrame(opts = {}) {
   for (const el of root.querySelectorAll(".en-stage *:not(svg *)")) {
     if (el.tagName === "svg") continue;
     const cs = getComputedStyle(el);
+    const media = /^(IMG|VIDEO|CANVAS)$/.test(el.tagName);
+    const painted = cs.backgroundImage !== "none" && !el.classList.contains("hl");
     const filled = (parseColor(cs.backgroundColor)?.[3] ?? 0) > 0.05;
-    if (!filled || el.closest(".katex")) continue;
+    if (!(filled || media || painted) || el.closest(".katex")) continue;
     const hasText = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
     if (hasText) continue;
     const o = effOpacity(el);
     if (o < 0.02) continue;
     const b = el.getBoundingClientRect();
     if (b.width < 0.5 || b.height < 0.5) continue;
-    graphics.push({ who: describe(el), kind: "box", opacity: o, box: { left: b.left, right: b.right, top: b.top, bottom: b.bottom }, ...unitInfo(el) });
+    graphics.push({ who: describe(el), kind: media || (painted && !filled) ? "image" : "box", opacity: o, box: { left: b.left, right: b.right, top: b.top, bottom: b.bottom }, ...unitInfo(el) });
   }
   for (const shape of stage.querySelectorAll("svg path, svg line, svg polyline, svg circle, svg rect")) {
     if (shape.closest(".katex")) continue;
@@ -231,6 +261,21 @@ export function probeFrame(opts = {}) {
       box: { left: Math.min(...xs) - sw / 2, right: Math.max(...xs) + sw / 2, top: Math.min(...ys) - sw / 2, bottom: Math.max(...ys) + sw / 2 },
       ...unitInfo(shape),
     });
+  }
+
+  // ---- KaTeX rules (fraction bars, over/underlines) a script must not touch ----
+  const rules = [];
+  for (const el of stage.querySelectorAll(".katex *")) {
+    const cs = getComputedStyle(el);
+    const bb = parseFloat(cs.borderBottomWidth) || 0;
+    const bt = parseFloat(cs.borderTopWidth) || 0;
+    if (!((bb > 0 && cs.borderBottomStyle !== "none") || (bt > 0 && cs.borderTopStyle !== "none"))) continue;
+    if (effOpacity(el) < 0.1) continue;
+    const b = el.getBoundingClientRect();
+    if (b.width < 1) continue;
+    const top = bt > 0 ? b.top : b.bottom - bb;
+    const bottom = bt > 0 ? b.top + bt : b.bottom;
+    rules.push({ who: describe(el), math: mathOf(el), box: { left: r1(b.left), right: r1(b.right), top: r1(top), bottom: r1(bottom) } });
   }
 
   // ---- card / shadow decoration ----
@@ -313,6 +358,13 @@ export function probeFrame(opts = {}) {
     graphics,
     decorated,
     binds,
+    rules,
+    maths: mathRoots.map((m) => {
+      // A derivation reserves the rows of lines still to come: its layout box
+      // is the composition it is filling in, not just the lines shown so far.
+      const b = m.getBoundingClientRect();
+      return { who: describe(m), opacity: effOpacity(m), unit: unitId(unitEl(m)), reserve: m.matches(".en-derivation") ? { left: b.left, right: b.right, top: b.top, bottom: b.bottom } : null };
+    }),
     slots: { chapter: rect(".en-chapter"), title: rect(".en-title"), dots: rect(".en-dots"), footnote: rect(".en-footnote"), caption: rect(".en-caption") },
     hero: [...stage.querySelectorAll("[data-hero]")].filter((el) => effOpacity(el) > 0.5).map((el) => {
       const b = el.getBoundingClientRect();
@@ -345,7 +397,7 @@ function strokeHits(g, box) {
 const fmtBox = (b) => `x ${Math.round(b.left)}-${Math.round(b.right)}, y ${Math.round(b.top)}-${Math.round(b.bottom)}`;
 
 /** Apply every per-frame rule to one probe. */
-export function frameFindings(p, t, { settled, stepEnd = settled }) {
+export function frameFindings(p, t, { settled, stepEnd = settled, composed = stepEnd }) {
   const out = [];
   const add = (severity, code, message, subject) => out.push({ severity, code, t, message, subject: subject ?? message });
 
@@ -392,6 +444,8 @@ export function frameFindings(p, t, { settled, stepEnd = settled }) {
     }
   }
 
+  out.push(...mathFindings(p, t));
+
   // Type floor (rendered px, transforms included).
   for (const x of p.texts) {
     if (x.opacity < 0.1) continue;
@@ -413,6 +467,7 @@ export function frameFindings(p, t, { settled, stepEnd = settled }) {
 
   // Subject >= 50 % of the stage width or height, judged on each step's
   // composed (end - 0.2 s) frame: a derivation may legitimately start small.
+  if (composed) out.push(...compositionFindings(p, t));
   if (!stepEnd) return out;
   const subj = p.hero.length
     ? p.hero
@@ -422,6 +477,186 @@ export function frameFindings(p, t, { settled, stepEnd = settled }) {
     const w = (u.right - u.left) / (STAGE.x1 - STAGE.x0);
     const h = (u.bottom - u.top) / (STAGE.y1 - STAGE.y0);
     if (w < 0.5 && h < 0.5) add("error", "subject_small", `subject spans ${Math.round(w * 100)}% of the stage width and ${Math.round(h * 100)}% of its height (needs >= 50% of one)`, "subject");
+  }
+  return out;
+}
+
+// ------------------------------------------------------ math rules -------
+
+const union = (boxes) => ({ left: Math.min(...boxes.map((b) => b.left)), right: Math.max(...boxes.map((b) => b.right)), top: Math.min(...boxes.map((b) => b.top)), bottom: Math.max(...boxes.map((b) => b.bottom)) });
+
+/**
+ * Settled-frame math rules:
+ *   math_markup   math typed as HTML sub/sup or Unicode scripts/radicals (error)
+ *   script_cover  a glyph (sub/superscript included) touches a fraction bar or
+ *                 over/underline of its own formula (error)
+ *   formula_gap   a display formula sits < FORMULA_GAP px from a figure mark
+ *                 (bar, stroke, image) or < FORMULA_TEXT_GAP px from other text (error)
+ */
+export function mathFindings(p, t) {
+  const out = [];
+  const add = (code, message, subject) => out.push({ severity: "error", code, t, message, subject });
+  for (const x of p.texts) {
+    if (x.plainMath && x.opacity >= 0.1) add("math_markup", `"${x.text}" (${x.who}) is math set with HTML sub/sup or Unicode symbols: use <en-tex> so KaTeX places scripts, radicals and fraction bars`, `${x.who}|${x.text}`);
+  }
+  for (const r of p.rules || []) {
+    for (const x of p.texts) {
+      if (x.math !== r.math || x.opacity < 0.1 || !x.inMath) continue;
+      const dx = Math.min(x.box.right, r.box.right) - Math.max(x.box.left, r.box.left);
+      const dy = Math.min(x.box.bottom, r.box.bottom) - Math.max(x.box.top, r.box.top);
+      if (dx > 0.5 && dy > 0.25) add("script_cover", `${x.script ? "script" : "glyph"} "${x.text}" (${x.who}) touches the ${r.who} rule at ${fmtBox(r.box)}`, `${x.who}|${x.text}|${r.who}`);
+    }
+  }
+  const binds = p.binds || {};
+  (p.maths || []).forEach((m, mi) => {
+    if (m.opacity < 0.6) return;
+    const ink = p.texts.filter((x) => x.math === mi && x.opacity >= 0.1);
+    if (!ink.length) return;
+    const M = { box: union(ink.map((x) => x.box)), kind: "box" };
+    for (const g of p.graphics) {
+      if (g.math === mi || g.opacity < 0.1 || (g.unit && m.unit && g.unit !== m.unit && boundPair(binds, g.unit, m.unit))) continue;
+      const gap = atomGap(M, g, FORMULA_GAP);
+      if (gap < FORMULA_GAP) add("formula_gap", `formula ${m.who} is ${Math.round(gap)} px from ${g.who} (< ${FORMULA_GAP} px between a formula and a figure) at ${fmtBox(M.box)} / ${fmtBox(g.box)}`, `${m.who}|${g.who}`);
+    }
+    for (const x of p.texts) {
+      if (x.math === mi || x.zone !== "stage" || x.opacity < 0.1) continue;
+      const gap = rectGap(M.box, x.box);
+      if (gap < FORMULA_TEXT_GAP) add("formula_gap", `formula ${m.who} is ${Math.round(gap)} px from "${x.text}" (${x.who}) (< ${FORMULA_TEXT_GAP} px) at ${fmtBox(M.box)} / ${fmtBox(x.box)}`, `${m.who}|${x.who}|${x.text}`);
+    }
+  });
+  return out;
+}
+
+// ------------------------------------------------ composition rules ------
+
+/** Largest empty axis-aligned rectangle (px²) of a boolean grid (cell px), histogram method. */
+function largestEmpty(grid, cols, rows, cell) {
+  const h = Array(cols).fill(0);
+  let best = { area: 0 };
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) h[c] = grid[r * cols + c] ? 0 : h[c] + 1;
+    const stack = [];
+    for (let c = 0; c <= cols; c++) {
+      const hc = c === cols ? 0 : h[c];
+      let start = c;
+      while (stack.length && stack[stack.length - 1][1] >= hc) {
+        const [s0, hh] = stack.pop();
+        const area = hh * (c - s0);
+        if (area > best.area) best = { area, c0: s0, c1: c, r0: r - hh + 1, r1: r + 1 };
+        start = s0;
+      }
+      stack.push([start, hc]);
+    }
+  }
+  return { ...best, area: best.area * cell * cell };
+}
+
+/**
+ * Composition metrics of one composed (step-end) frame. The parts are
+ * regions: the box of each actor group, split by its blocks. Balance takes
+ * the worse of the region-area centroid and the content-box centre; the hole
+ * is the largest empty rectangle between regions inside the content box.
+ */
+export function compositionMetrics(p) {
+  const atoms = [...p.texts.filter((x) => x.zone === "stage" && x.opacity >= 0.6), ...p.graphics.filter((g) => g.opacity >= 0.6)];
+  if (!atoms.length) return null;
+  const groups = new Map();
+  for (const a of atoms) {
+    const k = `${a.unit ?? "_"}::${a.block ?? ""}`;
+    (groups.get(k) ?? groups.set(k, []).get(k)).push(a.box);
+    // Reserved rows count only while the derivation sits wholly on stage;
+    // parked partly off stage (e.g. before a rise) they are not composition.
+    const r = a.math >= 0 ? p.maths?.[a.math]?.reserve : null;
+    if (r && r.left >= STAGE.x0 - 1 && r.right <= STAGE.x1 + 1 && r.top >= STAGE.y0 - 1 && r.bottom <= STAGE.y1 + 1) groups.get(k).push(r);
+  }
+  const regions = [...groups.values()].map((bs) => union(bs)).map((box) => ({ box, w: Math.max(1, (box.right - box.left) * (box.bottom - box.top)) }));
+  const W = STAGE.x1 - STAGE.x0;
+  const H = STAGE.y1 - STAGE.y0;
+  const sw = regions.reduce((a, x) => a + x.w, 0);
+  const mx = regions.reduce((a, x) => a + x.w * (x.box.left + x.box.right) / 2, 0) / sw;
+  const my = regions.reduce((a, x) => a + x.w * (x.box.top + x.box.bottom) / 2, 0) / sw;
+  const u = union(regions.map((r) => r.box));
+  const ox = (STAGE.x0 + STAGE.x1) / 2;
+  const oy = (STAGE.y0 + STAGE.y1) / 2;
+  const pick = (a, b) => (Math.abs(a) >= Math.abs(b) ? a : b);
+  const dx = pick((mx - ox) / (W / 2), ((u.left + u.right) / 2 - ox) / (W / 2));
+  const dy = pick((my - oy) / (H / 2), ((u.top + u.bottom) / 2 - oy) / (H / 2));
+  const cell = 16;
+  const cols = Math.max(1, Math.ceil((u.right - u.left) / cell));
+  const rows = Math.max(1, Math.ceil((u.bottom - u.top) / cell));
+  const grid = new Uint8Array(cols * rows);
+  // Parts tied by data-bind (a flow's nodes and arrows) read as one figure:
+  // their joint box counts as occupied, so a fork's open wedge is no hole.
+  const keys = [...groups.keys()];
+  const unitOfKey = keys.map((k) => k.split("::")[0]);
+  const parent = keys.map((_, i) => i);
+  const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const binds = p.binds || {};
+  for (let i = 0; i < keys.length; i++) {
+    for (let j = i + 1; j < keys.length; j++) {
+      if (unitOfKey[i] === unitOfKey[j] || boundPair(binds, unitOfKey[i], unitOfKey[j])) parent[find(i)] = find(j);
+    }
+  }
+  const clusters = new Map();
+  regions.forEach((r, i) => (clusters.get(find(i)) ?? clusters.set(find(i), []).get(find(i))).push(r.box));
+  for (const box of [...clusters.values()].map((bs) => union(bs))) {
+    const c0 = Math.max(0, Math.floor((box.left - u.left) / cell));
+    const c1 = Math.min(cols, Math.ceil((box.right - u.left) / cell));
+    const r0 = Math.max(0, Math.floor((box.top - u.top) / cell));
+    const r1 = Math.min(rows, Math.ceil((box.bottom - u.top) / cell));
+    for (let r = r0; r < r1; r++) for (let c = c0; c < c1; c++) grid[r * cols + c] = 1;
+  }
+  const hole = largestEmpty(grid, cols, rows, cell);
+  const uArea = (u.right - u.left) * (u.bottom - u.top);
+  return {
+    dx,
+    dy,
+    regions: regions.length,
+    content: u,
+    fill: uArea / (W * H),
+    hole: hole.area ? { area: hole.area, ofContent: hole.area / uArea, ofStage: hole.area / (W * H), box: { left: u.left + hole.c0 * cell, right: u.left + hole.c1 * cell, top: u.top + hole.r0 * cell, bottom: u.top + hole.r1 * cell } } : null,
+  };
+}
+
+/**
+ * Composed-frame rules (each step's end - 0.2 s):
+ *   balance    the ink-weighted centre of the stage sits far off centre:
+ *              > BALANCE.warn of the half-stage (warning), > BALANCE.error (error)
+ *   occupancy  a hole inside the content box larger than HOLE.union of it and
+ *              HOLE.stage of the stage: the parts do not form one composition (warning)
+ *   crowding   two stacked labels from different elements with a vertical gap
+ *              < CROWD.error x font size (error) / < CROWD.warn x (warning)
+ */
+export function compositionFindings(p, t) {
+  const out = [];
+  const m = compositionMetrics(p);
+  if (m) {
+    const off = Math.max(Math.abs(m.dx), Math.abs(m.dy));
+    if (off > BALANCE.warn) {
+      const dir = Math.abs(m.dx) >= Math.abs(m.dy) ? (m.dx < 0 ? "left" : "right") : m.dy < 0 ? "top" : "bottom";
+      out.push({ severity: off > BALANCE.error ? "error" : "warning", code: "balance", t, subject: `balance-${dir}`, message: `the composition leans ${dir}: its centre of mass is ${Math.round(off * 100)}% of the half-stage off centre (content ${fmtBox(m.content)}); spread or centre it with <en-layout>` });
+    }
+    if (m.hole && m.hole.ofContent > HOLE.union && m.hole.ofStage > HOLE.stage) {
+      out.push({ severity: "warning", code: "occupancy", t, subject: "occupancy", message: `an empty ${Math.round(m.hole.box.right - m.hole.box.left)}x${Math.round(m.hole.box.bottom - m.hole.box.top)} px hole at ${fmtBox(m.hole.box)} takes ${Math.round(m.hole.ofContent * 100)}% of the content box: the parts do not read as one composition` });
+    }
+  }
+  // Crowding: labels stacked on top of each other with too little leading.
+  const T = p.texts.filter((x) => x.zone === "stage" && x.opacity >= 0.6 && !x.inMath);
+  for (let i = 0; i < T.length; i++) {
+    for (let j = i + 1; j < T.length; j++) {
+      const A = T[i];
+      const B = T[j];
+      if (A.owner === B.owner && A.owner) continue;
+      const xo = Math.min(A.box.right, B.box.right) - Math.max(A.box.left, B.box.left);
+      if (xo <= 0.3 * Math.min(A.box.right - A.box.left, B.box.right - B.box.left)) continue;
+      const [U, D] = A.box.top <= B.box.top ? [A, B] : [B, A];
+      const gap = D.box.top - U.box.bottom;
+      if (gap < 0) continue; // overlap is overlap_text's job
+      const size = Math.min(A.size, B.size);
+      if (gap < CROWD.warn * size) {
+        out.push({ severity: gap < CROWD.error * size ? "error" : "warning", code: "crowding", t, subject: `${U.who}|${U.text}|${D.who}|${D.text}`, message: `"${U.text}" and "${D.text}" are stacked ${Math.round(gap)} px apart (< ${Math.round(CROWD.warn * size)} px at ${Math.round(size)} px type): give the rows more leading` });
+      }
+    }
   }
   return out;
 }
@@ -505,6 +740,25 @@ export function unitFindings(p, t, { settled, takeoff = new Map() }) {
       }
     }
   }
+  // Blocks inside one actor group: never intersect, keep BLOCK_GAP apart when settled.
+  for (const [U, list] of units) {
+    const blocks = new Map();
+    for (const a of list) if (a.block) (blocks.get(a.block) ?? blocks.set(a.block, []).get(a.block)).push(a);
+    const bids = [...blocks.keys()].sort();
+    for (let i = 0; i < bids.length; i++) {
+      for (let j = i + 1; j < bids.length; j++) {
+        const As = blocks.get(bids[i]);
+        const Bs = blocks.get(bids[j]);
+        if (rectGap(unionBox(As), unionBox(Bs)) >= BLOCK_GAP) continue;
+        const c = closest(As, Bs);
+        if (c.gap < -OVERLAP_MIN) {
+          out.push({ severity: "error", code: "collision", t, subject: `${U}:${bids[i]}|${bids[j]}`, message: `blocks ${bids[i]} and ${bids[j]} of ${U} intersect${settled ? "" : " mid-motion"} (${label(c.a)} vs ${label(c.b)}, ${Math.round(-c.gap)} px deep)` });
+        } else if (settled && c.gap < BLOCK_GAP) {
+          out.push({ severity: "error", code: "block_gap", t, subject: `${U}:${bids[i]}|${bids[j]}`, message: `blocks ${bids[i]} and ${bids[j]} of ${U} are ${Math.round(c.gap)} px apart (< ${BLOCK_GAP} px): ${label(c.a)} at ${fmtBox(c.a.box)} vs ${label(c.b)} at ${fmtBox(c.b.box)}` });
+        }
+      }
+    }
+  }
   return out;
 }
 
@@ -524,6 +778,7 @@ export function auditSamples(scene, motion) {
     set.add(r3((m.start + m.end) / 2));
     set.add(r3(m.end + 0.05));
   }
+  for (const t of holdFrames(scene, motion)) set.add(t);
   return [...set].filter((t) => t >= 0 && t <= scene.duration).sort((a, b) => a - b);
 }
 
@@ -556,6 +811,7 @@ export async function auditFilm({ built, browser }) {
     const probeSrc = probeFrame.toString();
     let settledCount = 0;
     const ends = new Set(beatWindows(scene).map((b) => r3(Math.max(b.start, b.end - 0.2))));
+    const holds = new Set(holdFrames(scene, motion));
     const main = new Set(samples);
     const scan = [...new Set([...samples, ...motionSamples(scene, motion)])].sort((a, b) => a - b);
     const takeoff = new Map();
@@ -572,7 +828,7 @@ export async function auditFilm({ built, browser }) {
         continue;
       }
       if (settled) settledCount++;
-      findings.push(...frameFindings(p, t, { settled, stepEnd: ends.has(t) }));
+      findings.push(...frameFindings(p, t, { settled, stepEnd: ends.has(t), composed: ends.has(t) || (settled && holds.has(t)) }));
       if (t === 0) {
         if (!p.texts.length && !p.graphics.length) add("error", "first_frame_empty", "nothing is visible at t = 0", 0);
         else if (!p.texts.some((x) => x.zone === "stage") && !p.graphics.length) add("info", "first_frame_stage_empty", "the stage is empty at t = 0 (HUD, caption and footnote are shown)", 0);
@@ -618,6 +874,7 @@ export async function auditFilm({ built, browser }) {
     }
 
     for (const e of [...player.errors, ...comp.errors]) add("error", "console_error", e);
+    findings.push(...(await auditCaptions(built)));
     return summarize(built, findings, samples, settledCount, motionCount);
   } finally {
     await player.page.close();
@@ -653,8 +910,17 @@ const CHECKS = [
   ["first_frame_empty", "frame 0 shows something"],
   ["static_segment", `no stretch of >= ${STATIC_MAX} s without change`],
   ["console_error", "no page errors"],
+  ["caption_mid_word / caption_mid_term / caption_particle", "a caption cut never falls inside a word, a protected term (glossary, cue text, number, Latin run) or before a particle that binds backward (error)"],
+  ["caption_list_split / caption_straddle / caption_weak_break / caption_long", "captions keep a short list together, do not glue a sentence end to the next sentence's head, avoid cuts after forward-binding words, stay near the unit target (warning)"],
   ["clearance", `visible actor groups on the stage keep >= ${CLEAR_MIN} px apart on settled frames (data-bind pairs, and arrows sharing a node, exempt)`],
   ["audio_clipping / audio_silent_line / audio_duration", "narrated films only: no full-scale samples (peak <= -1 dBFS), no silent line, soundtrack within 0.1 s of the film"],
+  ["block_gap", `blocks inside one actor group ([data-block], layout areas, primitives, display formulas, images) keep >= ${BLOCK_GAP} px apart on settled frames and never intersect`],
+  ["math_markup", "math is typeset with <en-tex> (KaTeX), not HTML sub/sup or Unicode scripts/radicals"],
+  ["script_cover", "no glyph (sub/superscripts included) touches a fraction bar or over/underline of its formula"],
+  ["formula_gap", `a display formula keeps >= ${FORMULA_GAP} px from figure marks (bars, strokes, images) and >= ${FORMULA_TEXT_GAP} px from other text`],
+  ["balance", `step-end frames and every hold >= 1.5 s: ink-weighted centre within ${BALANCE.warn * 100}% of the half-stage of centre (warning), ${BALANCE.error * 100}% (error)`],
+  ["occupancy", `step-end frames and holds: no empty hole > ${HOLE.union * 100}% of the content box and > ${HOLE.stage * 100}% of the stage (warning)`],
+  ["crowding", `stacked labels keep a vertical gap >= ${CROWD.warn} x type size (warning), >= ${CROWD.error} x (error)`],
   ["collision", `no visible actor group (opacity > ${VISIBLE_MIN}) passes through another, motion sampled every ${MOTION_STEP} s; emerge exempt only against its data-from source until it first clears it`],
 ];
 

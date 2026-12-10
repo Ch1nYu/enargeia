@@ -13,6 +13,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { loadNarration, splitCaptions, weightOf } from "./narration.mjs";
+import { linesById, validateCaptions } from "./captions.mjs";
 import { lineHash, pyModule } from "./tts.mjs";
 import { analyzeSpeech, readWav } from "./wav.mjs";
 
@@ -91,7 +92,7 @@ export function alignLine(line, audio, words, aligner = "auto") {
   const sp = analyzeSpeech(audio.samples, audio.sampleRate);
   const duration = audio.samples.length / audio.sampleRate;
   const spoken = line.spoken;
-  const chunks = splitCaptions(spoken, line.pauses, line.lang);
+  const chunks = splitCaptions(spoken, line.pauses, line.lang, { terms: line.terms, breaks: line.breaks });
   const notes = [];
   const speechStart = sp.voiced ? sp.speechStart : 0;
   const speechEnd = sp.voiced ? sp.speechEnd : duration;
@@ -370,6 +371,7 @@ export function alignProject(projectDir, { aligner = "auto", pronunciation = fal
     c.end = r3(Math.min(limit, c.end + 0.4));
   });
 
+  report.captionBreaks = validateCaptions(captions, { lang: nar.lang, lines: linesById(nar), terms: nar.terms });
   const timing = { version: 1, engine: manifest.engine, aligner, duration, timing: T, chapters, lines, cues };
   writeFileSync(path.join(dir, "timing.json"), JSON.stringify(timing, null, 2), "utf8");
   writeFileSync(path.join(dir, "captions.json"), JSON.stringify({ version: 1, captions }, null, 2), "utf8");

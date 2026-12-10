@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { fontFaces } from "./fonts.mjs";
 import { expandTex, katexCss } from "./math.mjs";
+import { expandLayouts } from "./layout.mjs";
 import { expandPrimitives } from "./primitives.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -125,7 +126,8 @@ export function build({ projectDir, theme, outDir, fonts = "auto", audio: audioO
   const sceneHtml = resolveHtmlTimes(existsSync(htmlPath) ? read(htmlPath).replace(/^﻿/, "") : "", timing);
   const audio = resolveAudio(dir, audioOpt ?? authored.audio ?? "auto", scene, timing);
   // Primitives first (they emit KaTeX themselves), then free <en-tex>.
-  const stageHtml = expandTex(expandPrimitives(sceneHtml));
+  // Layouts first (they size the primitives inside their areas).
+  const stageHtml = expandTex(expandPrimitives(expandLayouts(sceneHtml)));
   const math = katexCss(stageHtml, { subset: fonts === "local" ? "never" : "auto" });
 
   const rt = (f) => read(path.join(ROOT, "runtime", f));

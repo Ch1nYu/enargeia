@@ -158,6 +158,7 @@ async function main() {
       const r = alignProject(target, { aligner: values.aligner, pronunciation: values.pronunciation, whisperModel: values["whisper-model"] });
       const m = Object.entries(r.report.methods).map(([k, v]) => `${k} ${v}`).join(", ");
       console.log(`aligned ${r.timing.lines.length} lines (${m}; fallback ${r.report.fallbackCount}) · ${r.captions.length} captions · ${Object.keys(r.timing.cues).length} cues · ${r.timing.duration} s`);
+      for (const f of r.report.captionBreaks || []) console.log(`  ${f.severity.padEnd(7)} ${f.code.padEnd(20)} ${f.message}`);
       for (const [name, c] of Object.entries(r.timing.cues)) console.log(`  @${name.padEnd(18)} ${c.t.toFixed(3)} s  ${c.text}`);
       for (const l of r.report.lines) for (const n of l.notes) console.log(`  ! ${l.id}: ${n}`);
       if (r.pronunciation.length) console.log(`  pronunciation: ${r.pronunciation.filter((p) => p.suspect).length} suspect line(s) -> audio/pronunciation-report.json`);
