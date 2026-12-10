@@ -96,7 +96,13 @@ export function probeFrame(opts = {}) {
     return n && n.parentElement === stage ? n : null;
   };
   const unitEl = (el) => (el.closest(".en-stage [data-actor]") || topOf(el));
-  const unitId = (u) => (u ? (u.id ? `#${u.id}` : `stage>${[...stage.children].indexOf(topOf(u))}`) : null);
+  const actorIndexes = new Map([...stage.querySelectorAll("[data-actor]")].map((el, i) => [el, i]));
+  const unitId = (u) => {
+    if (!u) return null;
+    if (u.id) return `#${u.id}`;
+    const actor = actorIndexes.get(u);
+    return actor == null ? `stage>${[...stage.children].indexOf(u)}` : `actor>${actor}`;
+  };
   const emergeOf = (el, uid) => {
     for (let n = el; n && n !== stage; n = n.parentElement) {
       if (n.getAttribute("data-in") !== "emerge" || !n.getAttribute("data-from")) continue;
@@ -116,7 +122,9 @@ export function probeFrame(opts = {}) {
   const blockNames = new Map();
   const blockOf = (el, u) => {
     let found = null;
-    for (let n = el; n && n !== u && n !== stage; n = n.parentElement) if (n.matches(BLOCK_SEL)) found = n;
+    for (let n = el; n && n !== u && n !== stage; n = n.parentElement) {
+      if (n.matches(BLOCK_SEL) || (n.parentElement === u && u.matches(".en-area"))) found = n;
+    }
     if (!found) return null;
     if (!blockNames.has(found)) blockNames.set(found, found.id ? `#${found.id}` : `${describe(found)}~${blockNames.size + 1}`);
     return blockNames.get(found);
@@ -596,7 +604,7 @@ export function compositionMetrics(p) {
   const binds = p.binds || {};
   for (let i = 0; i < keys.length; i++) {
     for (let j = i + 1; j < keys.length; j++) {
-      if (unitOfKey[i] === unitOfKey[j] || boundPair(binds, unitOfKey[i], unitOfKey[j])) parent[find(i)] = find(j);
+      if (boundPair(binds, unitOfKey[i], unitOfKey[j])) parent[find(i)] = find(j);
     }
   }
   const clusters = new Map();
@@ -631,6 +639,9 @@ export function compositionMetrics(p) {
  */
 export function compositionFindings(p, t) {
   const out = [];
+  if (!p.texts.some((x) => x.zone === "stage") && !p.graphics.length) {
+    return [{ severity: "error", code: "composition_empty", t, subject: "stage", message: "no visible stage content on a composed frame" }];
+  }
   const m = compositionMetrics(p);
   if (m) {
     const off = Math.max(Math.abs(m.dx), Math.abs(m.dy));
@@ -922,6 +933,7 @@ const CHECKS = [
   ["formula_gap", `a display formula keeps >= ${FORMULA_GAP} px from figure marks (bars, strokes, images) and >= ${FORMULA_TEXT_GAP} px from other text`],
   ["balance", `step-end frames and every hold >= 1.5 s: ink-weighted centre within ${BALANCE.warn * 100}% of the half-stage of centre (warning), ${BALANCE.error * 100}% (error)`],
   ["occupancy", `step-end frames and holds: no empty hole > ${HOLE.union * 100}% of the content box and > ${HOLE.stage * 100}% of the stage (warning)`],
+  ["composition_empty", "the stage has visible content on settled step-end frames and holds"],
   ["crowding", `stacked labels keep a vertical gap >= ${CROWD.warn} x type size (warning), >= ${CROWD.error} x (error)`],
   ["collision", `no visible actor group (opacity > ${VISIBLE_MIN}) passes through another, motion sampled every ${MOTION_STEP} s; emerge exempt only against its data-from source until it first clears it`],
 ];

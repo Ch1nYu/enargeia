@@ -7,8 +7,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import os from "node:os";
 import path from "node:path";
 import { build } from "../src/build.mjs";
-import { auditFilm, auditMarkdown, auditSamples, contrastRatio } from "../src/audit.mjs";
-import { CLI, launchChrome, PRIMITIVES, SMOKE, buildFixture } from "./helpers.mjs";
+import { auditFilm, auditMarkdown, auditSamples, compositionFindings, contrastRatio, probeFrame, unitFindings } from "../src/audit.mjs";
+import { CLI, launchChrome, openFilm, PRIMITIVES, SMOKE, buildFixture } from "./helpers.mjs";
 
 let browser;
 before(async () => {
@@ -29,6 +29,30 @@ function project(name, sceneJson, sceneHtml) {
   return { dir, built: build({ projectDir: dir, theme: "paper" }) };
 }
 const BASE = { title: "t", duration: 4, chapters: [{ label: "01 T", start: 0 }], beats: [{ start: 0, title: "標題", caption: "一行字幕" }] };
+
+test("anonymous layout areas and their direct children participate in collision and gap checks", async () => {
+  const { built } = project("layout-actors", BASE, `<en-layout sizes="1 1" gap="96">
+  <en-area align="stretch" gap="0"><div style="height:100px;background:#444"></div><div style="height:100px;background:#555"></div></en-area>
+  <en-area align="stretch"><div style="left:-156px;height:200px;background:#666"></div></en-area>
+</en-layout>`);
+  const { page } = await openFilm(browser, built.outFile);
+  try {
+    const p = await page.evaluate(probeFrame);
+    const findings = unitFindings(p, 0, { settled: true });
+    assert.ok(findings.some((f) => f.code === "collision"), JSON.stringify(findings));
+    assert.ok(findings.some((f) => f.code === "block_gap"), JSON.stringify(findings));
+  } finally {
+    await page.close();
+  }
+});
+
+test("composition catches empty stages and holes between blocks of the same actor", () => {
+  assert.ok(compositionFindings({ texts: [], graphics: [] }, 2).some((f) => f.code === "composition_empty"));
+  const graphics = [[300, 500], [1420, 1620]].map(([left, right], i) => ({
+    unit: "#diagram", block: `block-${i}`, opacity: 1, box: { left, right, top: 330, bottom: 740 },
+  }));
+  assert.ok(compositionFindings({ texts: [], graphics }, 2).some((f) => f.code === "occupancy"));
+});
 
 test("WCAG contrast maths matches known pairs", () => {
   assert.equal(contrastRatio([0, 0, 0], [255, 255, 255]).toFixed(1), "21.0");

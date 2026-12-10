@@ -109,6 +109,8 @@ const NUM_SPAN = new RegExp(
 const COUNTED = new RegExp(`^[${NUMERAL}]+(?:個|類|種|次|張|項|組|步|位|條|筆|塊)$`, "u");
 const LATIN_SPAN = /[A-Za-z0-9][A-Za-z0-9.'’_+\-/%^]*/g;
 const QUOTE_SPAN = /「[^」]*」|『[^』]*』|“[^”]*”|《[^》]*》/g;
+const HAN_BASE = /^\p{Script=Han}{2,}$/u;
+const HAN_SUFFIX = /^[性率]的?$/u;
 
 /**
  * Protected [start, end) spans of a text: no caption cut may fall strictly inside.
@@ -143,7 +145,10 @@ export function wordTokens(text, lang = "zh-TW", terms = []) {
   const out = [];
   for (const tok of raw) {
     const prev = out[out.length - 1];
-    if (prev && inside(tok.start)) {
+    // ICU can detach a productive suffix, even before 的 (e.g. 溯源|性的).
+    const suffix = lang !== "en" && prev?.word && prev.end === tok.start
+      && HAN_SUFFIX.test(text.slice(tok.start, tok.end)) && HAN_BASE.test(text.slice(prev.start, prev.end));
+    if (prev && (inside(tok.start) || suffix)) {
       prev.end = tok.end;
       prev.word = prev.word || tok.word;
     } else out.push({ ...tok });
@@ -170,7 +175,7 @@ const singleHan = (tok) => tok && [...tok.text].length === 1 && isCjk(tok.text) 
  * Cost of cutting between token i-1 and token i, as a word-level (non-punctuation) cut.
  * Lower is better; >= 9 is a cut a reader notices.
  */
-export function wordCutCost(tokens, i) {
+export function wordCutCost(tokens, i, lang = "zh-TW") {
   const before = lastWordLike(tokens, i - 1);
   const after = firstWordLike(tokens, i);
   if (!before || !after) return 0;
@@ -191,7 +196,7 @@ export function wordCutCost(tokens, i) {
     cost += 6;
     reasons.push(`"${before.text}|${after.text}" may be one word the segmenter split`);
   } else if (singleHan(before) || singleHan(after)) cost += 3;
-  if (/^[A-Za-z]/.test(before.text) && /^[A-Za-z]/.test(after.text)) {
+  if (lang !== "en" && /^[A-Za-z]/.test(before.text) && /^[A-Za-z]/.test(after.text)) {
     cost += 6;
     reasons.push("splits a Latin phrase");
   }
@@ -219,6 +224,7 @@ export function segmentCaptions(spoken, pauses = [], lang = "zh-TW", opts = {}) 
   // Punctuation and closing quotes stay with the text before the cut.
   const cands = new Map(); // pos -> {kind, cost, hard}
   const covered = new Set();
+  const coveredHints = new Set();
   const lists = enumRegions(tokens);
   for (let i = 1; i < tokens.length; i++) {
     const pos = tokens[i].start;
@@ -235,19 +241,26 @@ export function segmentCaptions(spoken, pauses = [], lang = "zh-TW", opts = {}) 
     const lastEnd = k >= 0 ? tokens[k].end : 0;
     const hit = [...pauseAt].filter((p) => p >= lastEnd && p <= pos);
     hit.forEach((p) => covered.add(p));
-    const isPause = hit.length > 0;
-    if (isPause) cands.set(pos, { kind: "pause", cost: 0, hard: true });
-    else if (hintAt.has(pos)) cands.set(pos, { kind: "hint", cost: 0, hard: true });
+    const hints = [...hintAt].filter((p) => p > 0 && p >= lastEnd && p <= pos);
+    hints.forEach((p) => coveredHints.add(p));
+    if (hit.length) cands.set(pos, { kind: "pause", cost: 0, hard: true });
+    else if (hints.length) cands.set(pos, { kind: "hint", cost: 0, hard: true });
     else if (HARD.test(punct)) cands.set(pos, { kind: "sentence", cost: 0, hard: true });
     else if (CLAUSE.test(punct)) cands.set(pos, { kind: "clause", cost: OPENERS.has(norm(tok.text)) ? -1 : 0 });
     else if (ENUM.test(punct)) cands.set(pos, { kind: "enum", cost: 9 });
     else if (k >= 0) {
       const inList = lists.some(([a, b]) => pos > a && pos < b);
-      cands.set(pos, { kind: inList ? "list" : "word", cost: wordCutCost(tokens, i).cost + (inList ? 10 : 0) });
+      cands.set(pos, { kind: inList ? "list" : "word", cost: wordCutCost(tokens, i, lang).cost + (inList ? 10 : 0) });
     }
   }
-  // A pause at a position that is not a token start (rare) still forces a cut there.
-  for (const p of pauseAt) if (p > 0 && p < spoken.length && !covered.has(p) && !cands.has(p) && spoken.slice(p).trim()) cands.set(p, { kind: "pause", cost: 0, hard: true });
+  // Explicit cuts inside a token still take precedence over automatic cuts.
+  for (const [positions, seen, kind] of [[pauseAt, covered, "pause"], [hintAt, coveredHints, "hint"]]) {
+    for (const p of positions) {
+      if (p > 0 && p < spoken.length && !seen.has(p) && !cands.has(p) && spoken.slice(p).trim()) {
+        cands.set(p, { kind, cost: 0, hard: true });
+      }
+    }
+  }
 
   const positions = [0, ...[...cands.keys()].sort((a, b) => a - b), spoken.length];
   const unitsOf = (a, b) => captionUnits(spoken.slice(a, b), lang);
@@ -329,7 +342,7 @@ function locate(spoken, texts) {
  * @param {{text: string, line?: string}[]} captions   in film order
  * @param {object} [o]
  * @param {string} [o.lang]
- * @param {Map<string, {spoken: string, terms?: string[], pauses?: {char:number}[]}>|null} [o.lines]  narration lines by id
+ * @param {Map<string, {spoken: string, terms?: string[], pauses?: {char:number}[], breaks?: number[]}>|null} [o.lines]  narration lines by id
  * @param {string[]} [o.terms]
  * @returns {{severity: "error"|"warning", code: string, message: string, caption: number}[]}
  */
@@ -369,11 +382,15 @@ export function validateCaptions(captions, { lang = "zh-TW", lines = null, terms
     } else {
       text = "";
       texts.forEach((t, k) => {
-        if (k) cuts.push({ k, prevEnd: text.length, pos: text.length });
+        if (k) {
+          const prevEnd = text.length;
+          if (lang === "en") text += " ";
+          cuts.push({ k, prevEnd, pos: text.length });
+        }
         text += t.trim();
       });
     }
-    const pauses = new Set((nl?.pauses || []).map((p) => p.char));
+    const forced = spans ? [...(nl.pauses || []).map((p) => p.char), ...(nl.breaks || [])] : [];
     const tokens = wordTokens(text, lang, [...glossary, ...(nl?.terms || [])]);
     const starts = new Set(tokens.map((t) => t.start));
     const spansP = protectedSpans(text, [...glossary, ...(nl?.terms || [])]);
@@ -384,7 +401,8 @@ export function validateCaptions(captions, { lang = "zh-TW", lines = null, terms
       const tail = text.slice(0, prevEnd).trimEnd();
       const lastCh = tail.slice(-1);
       const where = `"${texts[k - 1]}" | "${texts[k]}"`;
-      const sentenceCut = HARD.test(between) || HARD.test(lastCh) || [...pauses].some((p) => p >= prevEnd && p <= pos);
+      if (forced.some((p) => p >= prevEnd && p <= pos)) continue;
+      const sentenceCut = HARD.test(between) || HARD.test(lastCh);
       const punctCut = sentenceCut || CLAUSE.test(between) || CLAUSE.test(lastCh);
       const list = lists.find(([a, b]) => pos > a && pos < b);
       if (ENUM.test(between) || ENUM.test(lastCh)) {
@@ -405,7 +423,7 @@ export function validateCaptions(captions, { lang = "zh-TW", lines = null, terms
         continue;
       }
       const ti = tokens.findIndex((t) => t.start === pos);
-      const { cost, reasons } = wordCutCost(tokens, ti);
+      const { cost, reasons } = wordCutCost(tokens, ti, lang);
       if (reasons.some((r) => r.includes("binds to the previous"))) add("error", "caption_particle", i, `${where} ${reasons.join("; ")}`);
       else if (cost >= 9) add("warning", "caption_weak_break", i, `${where} ${reasons.join("; ")}`);
     }
@@ -427,7 +445,7 @@ export function validateCaptions(captions, { lang = "zh-TW", lines = null, terms
 
 /** Narration lines (normalised) -> Map for validateCaptions. */
 export function linesById(narration) {
-  return new Map((narration?.lines || []).map((l) => [l.id, { spoken: l.spoken, pauses: l.pauses, terms: l.terms }]));
+  return new Map((narration?.lines || []).map((l) => [l.id, { spoken: l.spoken, pauses: l.pauses, breaks: l.breaks, terms: l.terms }]));
 }
 
 /**

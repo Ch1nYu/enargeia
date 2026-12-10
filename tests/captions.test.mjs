@@ -10,6 +10,29 @@ const seg = (raw, opts = {}) => {
 };
 const bare = (s) => s.replace(/[\s\p{P}]/gu, "");
 
+test("[br] is honored before whitespace and inside a segmenter token", () => {
+  assert.deepEqual(seg("前半句[br] 後半句"), ["前半句", "後半句"]);
+  const line = parseLineText("請再做 soft[br]max 計算");
+  const caps = segmentCaptions(line.spoken, [], "zh-TW", { breaks: line.breaks });
+  assert.deepEqual(caps.map((c) => c.text), ["請再做 soft", "max 計算"]);
+  assert.deepEqual(validateCaptions(caps.map((c) => ({ ...c, line: "a" })), { lines: new Map([["a", line]]) }), []);
+});
+
+test("authored English captions have an implied word boundary and aligned ones retain source terms", () => {
+  const caps = [{ text: "The next caption" }, { text: "starts here." }];
+  assert.deepEqual(validateCaptions(caps, { lang: "en" }), []);
+  const lines = new Map([["a", { spoken: "Apply softmax now." }]]);
+  const aligned = [{ line: "a", text: "Apply soft" }, { line: "a", text: "max now." }];
+  assert.ok(validateCaptions(aligned, { lang: "en", lines }).some((f) => f.code === "caption_mid_term"));
+});
+
+test("a productive Han suffix stays attached to an unlisted compound", () => {
+  const spoken = "今天在這裡先嘗試理解溯源性的運作原理和相關概念並應用在實際問題之中";
+  assert.ok(segmentCaptions(spoken).some((c) => c.text.includes("溯源性")));
+  const caps = [{ text: "理解溯源" }, { text: "性的運作原理" }];
+  assert.ok(validateCaptions(caps).some((f) => f.code === "caption_mid_word"));
+});
+
 test("a long clause is cut between words at a phrase boundary, never inside 怎麼", () => {
   // The pilot's generic splitter produced "…老師怎" | "麼分配…".
   assert.deepEqual(seg("硬標籤告訴學生答案是貓。軟目標還告訴它老師怎麼分配狗和車的機率。"), ["硬標籤告訴學生答案是貓", "軟目標還告訴它", "老師怎麼分配狗和車的機率"]);

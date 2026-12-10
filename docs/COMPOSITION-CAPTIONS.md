@@ -47,6 +47,7 @@ Sampled on step-end frames and on every still hold of at least 1.5 s
 |---|---|---|
 | `balance` | warning > 20 %, error > 40 % | centre of mass of the region boxes (and the content-box centre, whichever is worse) off the stage centre, as a share of the half-stage. A visible `<en-derivation>` that sits wholly on stage counts its reserved rows, so a derivation that fills downward is not flagged as top-heavy. |
 | `occupancy` | warning | largest empty rectangle inside the content box > 30 % of it and > 14 % of the stage. Parts joined by `data-bind` (flow nodes and arrows) count as one figure. |
+| `composition_empty` | error | no visible stage content on a settled step-end frame or hold |
 | `block_gap` | error | blocks inside one actor group (`[data-block]`, layout areas, primitives, display formulas, images) are at least 32 px apart and never intersect |
 | `math_markup` | error | math set with HTML sub/sup or Unicode scripts and radicals instead of `<en-tex>` |
 | `script_cover` | error | a glyph touches a fraction bar or over/underline of its own formula |
@@ -67,6 +68,7 @@ another group mid-transition) rules still apply.
    `Intl.Segmenter` (zh-TW) merged with protected spans: the built-in glossary,
    `narration.json` `"terms"`, cue texts, Latin and number runs, Chinese
    numerals with their measure word, and quoted `「…」` spans.
+   `性` and `率` suffix tokens stay with a directly preceding Han base, including when ICU attaches `的` to the suffix.
 4. Dynamic programming picks the cut. It prefers cuts before conjunctions and
    adverbs that open a phrase. It penalises ending a caption on a
    forward-binding word (`的 把 在 和 怎麼 …`), cutting before a backward
@@ -85,3 +87,5 @@ them:
 
 To steer a break by hand, put `[br]` in the narration line. Add film-specific
 compounds to `"terms"` in `narration.json`.
+For English captions without source narration, validation assumes a word boundary
+between consecutive captions.
