@@ -923,7 +923,7 @@ const CHECKS = [
   ["first_frame_empty", "frame 0 shows something"],
   ["static_segment", `no stretch of >= ${STATIC_MAX} s without change`],
   ["console_error", "no page errors"],
-  ["caption_mid_word / caption_mid_term / caption_particle", "a caption cut never falls inside a word, a protected term (glossary, cue text, number, Latin run) or before a particle that binds backward (error)"],
+  ["caption_mid_word / caption_mid_term / caption_particle", "a caption cut never falls inside a word or protected term (glossary, recurring compound, cue text, quantity, Latin run) or before a particle that binds backward (error)"],
   ["caption_list_split / caption_straddle / caption_weak_break / caption_long", "captions keep a short list together, do not glue a sentence end to the next sentence's head, avoid cuts after forward-binding words, stay near the unit target (warning)"],
   ["clearance", `visible actor groups on the stage keep >= ${CLEAR_MIN} px apart on settled frames (data-bind pairs, and arrows sharing a node, exempt)`],
   ["audio_clipping / audio_silent_line / audio_duration", "narrated films only: no full-scale samples (peak <= -1 dBFS), no silent line, soundtrack within 0.1 s of the film"],

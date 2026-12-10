@@ -65,9 +65,12 @@ another group mid-transition) rules still apply.
 2. Clause punctuation (`，；：`) is the preferred optional cut; clauses pack up
    to the unit limit (15 zh units, 8 en words).
 3. A clause still too long is cut between words. Words come from
-   `Intl.Segmenter` (zh-TW) merged with protected spans: the built-in glossary,
-   `narration.json` `"terms"`, cue texts, Latin and number runs, Chinese
-   numerals with their measure word, and quoted `「…」` spans.
+   `Intl.Segmenter` (zh-TW) merged with protected spans: a built-in ML and
+   statistics glossary, `narration.json` `"terms"`, cue texts, mixed terms such
+   as `KL 散度`, quantities such as `250 ms`, Latin and number runs, Chinese
+   numerals with their measure word, and quoted `「…」` spans. The engine also
+   learns short Han compounds that recur across three distinct surrounding
+   contexts, with at least two distinct neighbors on each side.
    `性` and `率` suffix tokens stay with a directly preceding Han base, including when ICU attaches `的` to the suffix.
 4. Dynamic programming picks the cut. It prefers cuts before conjunctions and
    adverbs that open a phrase. It penalises ending a caption on a
@@ -85,7 +88,7 @@ them:
 | `caption_mid_word`, `caption_mid_term`, `caption_particle` | error |
 | `caption_list_split`, `caption_straddle`, `caption_weak_break`, `caption_long` | warning |
 
-To steer a break by hand, put `[br]` in the narration line. Add film-specific
-compounds to `"terms"` in `narration.json`.
+To force a break, put `[br]` in the narration line. To protect film-specific
+compounds regardless of frequency, add them to `"terms"` in `narration.json`.
 For English captions without source narration, validation assumes a word boundary
 between consecutive captions.

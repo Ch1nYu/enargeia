@@ -19,7 +19,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { mixErrors } from "./sfx.mjs";
-import { captionLimit, captionUnits, segmentCaptions } from "./captions.mjs";
+import { captionLimit, captionUnits, inferCaptionTerms, segmentCaptions } from "./captions.mjs";
 
 export const LANGS = ["zh-TW", "en"];
 export const TIMING_DEFAULTS = { leadIn: 0.5, pauseAfter: 0.35, chapterGap: 0.9, tail: 1.0 };
@@ -118,7 +118,10 @@ export function normalizeNarration(raw) {
   });
   errors.push(...mixErrors(raw.mix || {}));
   if (errors.length) throw new Error(`invalid narration.json:\n  - ${errors.join("\n  - ")}`);
-  return { lang, tts, timing, terms, chapters, lines: chapters.flatMap((c) => c.lines), mix: raw.mix || {} };
+  const lines = chapters.flatMap((c) => c.lines);
+  const inferredTerms = inferCaptionTerms(lines);
+  for (const line of lines) line.inferredTerms = inferredTerms;
+  return { lang, tts, timing, terms, chapters, lines, mix: raw.mix || {} };
 }
 
 export function loadNarration(projectDir) {
@@ -148,7 +151,7 @@ export const weightOf = (s) => [...s].reduce((a, ch) => a + charWeight(ch), 0);
  * meaning boundaries: sentence ends, pauses and [br] hints always cut; clause
  * punctuation is preferred; a long clause is cut between words, never inside
  * a word or a protected term (see src/captions.mjs).
- * @param {{terms?: string[], breaks?: number[]}} [opts]
+ * @param {{terms?: string[], inferredTerms?: string[], breaks?: number[]}} [opts]
  * @returns {{ text: string, charStart: number, charEnd: number, cutBefore: "start"|"punct"|"pause"|"hard", inner: number[] }[]}
  */
 export function splitCaptions(spoken, pauses, lang, opts = {}) {

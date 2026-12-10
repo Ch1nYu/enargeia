@@ -92,7 +92,9 @@ export function alignLine(line, audio, words, aligner = "auto") {
   const sp = analyzeSpeech(audio.samples, audio.sampleRate);
   const duration = audio.samples.length / audio.sampleRate;
   const spoken = line.spoken;
-  const chunks = splitCaptions(spoken, line.pauses, line.lang, { terms: line.terms, breaks: line.breaks });
+  const chunks = splitCaptions(spoken, line.pauses, line.lang, {
+    terms: line.terms, inferredTerms: line.inferredTerms, breaks: line.breaks,
+  });
   const notes = [];
   const speechStart = sp.voiced ? sp.speechStart : 0;
   const speechEnd = sp.voiced ? sp.speechEnd : duration;
