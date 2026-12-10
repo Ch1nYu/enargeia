@@ -134,20 +134,30 @@ export function alignLine(line, audio, words, aligner = "auto") {
       if (m.charStart > prev.c && m.start >= prev.t) anchors.push({ c: m.charStart, t: m.start });
     }
     anchors.push({ c: spoken.length, t: Math.max(speechEnd, anchors[anchors.length - 1].t) });
+    let prevCut = -Infinity;
     cutTimes = cuts.map((cut) => {
       // Snap to the next boundary only when nothing but punctuation lies between; a
       // cut inside a sentence-level boundary (edge-tts) is placed by weight instead,
       // else every caption before the next sentence collapses to zero length.
       const w = mapped.find((m) => m.charStart >= cut.c);
+      let t;
       if (w && weightOf(spoken.slice(cut.c, w.charStart)) === 0) {
         const s = sp.silences.find((x) => x.end >= w.start - 0.3 && x.end <= w.start + 0.12);
-        return s ? (s.start + s.end) / 2 : Math.max(0, w.start - 0.04);
+        t = s ? (s.start + s.end) / 2 : Math.max(0, w.start - 0.04);
+      } else {
+        const tw = interp(spoken, anchors, cut.c);
+        // Only pauses inside this engine segment: the silence before the next
+        // boundary belongs to that boundary, and an earlier cut may own one.
+        const lo = Math.max(prevCut, [...anchors].reverse().find((a) => a.c <= cut.c)?.t ?? 0);
+        const hi = w ? w.start - 0.3 : Infinity;
+        const mid = (x) => (x.start + x.end) / 2;
+        const near = sp.silences
+          .filter((x) => mid(x) > lo && x.end < hi && Math.abs(mid(x) - tw) <= 0.6)
+          .sort((a, b) => Math.abs(mid(a) - tw) - Math.abs(mid(b) - tw))[0];
+        t = near ? mid(near) : tw;
       }
-      const tw = interp(spoken, anchors, cut.c);
-      const near = sp.silences
-        .filter((x) => Math.abs((x.start + x.end) / 2 - tw) <= 0.6)
-        .sort((a, b) => Math.abs((a.start + a.end) / 2 - tw) - Math.abs((b.start + b.end) / 2 - tw))[0];
-      return near ? (near.start + near.end) / 2 : tw;
+      prevCut = Math.max(prevCut, t);
+      return t;
     });
   } else if (aligner === "boundary" || aligner === "whisper") {
     notes.push(`no usable word boundaries for ${aligner}; using RMS`);

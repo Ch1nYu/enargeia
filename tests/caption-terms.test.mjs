@@ -92,3 +92,33 @@ test("a caption cut inside a sentence-level engine boundary keeps its own time",
   assert.ok(second.end - second.start > 1, `caption lasts ${second.end - second.start} s`);
   assert.ok(Math.abs(third.start - 5.85) < 0.1, `sentence cut stays on the boundary: ${third.start}`);
 });
+
+test("a [br] tail before a sentence boundary does not borrow the boundary's silence", () => {
+  const sr = 8000;
+  const voiced = [[0.1, 3.2], [3.45, 6.0]];
+  const samples = new Float32Array(sr * 6.3);
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / sr;
+    if (voiced.some(([a, b]) => t >= a && t < b)) samples[i] = 0.3 * Math.sin(2 * Math.PI * 220 * t);
+  }
+  const line = { ...parseLineText("今天我們先從資料的整體分布形狀開始看起[br]對吧。接下來再看每一個群集的中心點。"), lang: "zh-TW", pauses: [] };
+  const words = [
+    { text: "今天我們先從資料的整體分布形狀開始看起對吧。", start: 0.1, end: 3.2 },
+    { text: "接下來再看每一個群集的中心點。", start: 3.45, end: 6.0 },
+  ];
+  const alignment = alignLine(line, { samples, sampleRate: sr }, words, "auto");
+  assert.equal(alignment.method, "boundary");
+  const tail = alignment.captions.find((c) => c.text === "對吧");
+  assert.ok(tail.end - tail.start > 0.1, `tail lasts ${tail.end - tail.start} s`);
+  alignment.captions.forEach((c) => assert.ok(c.end > c.start, `${c.text} ${c.start}-${c.end}`));
+});
+
+test("a caption that opens with a quote is not reported as cutting inside it", () => {
+  const spoken = "接下來我們會把整個訓練流程拆開來看「老師模型先產生軟標籤」這一步。";
+  const lines = new Map([["lecture", { spoken }]]);
+  const caps = segmentCaptions(spoken).map((c) => ({ ...c, line: "lecture" }));
+  assert.ok(caps.some((c) => c.text.startsWith("「")));
+  assert.deepEqual(validateCaptions(caps, { lines }), []);
+  const bad = ["接下來我們會把整個訓練流程拆開來看「老師模型", "先產生軟標籤」這一步"].map((text) => ({ text, line: "lecture" }));
+  assert.ok(validateCaptions(bad, { lines }).some((f) => f.code === "caption_mid_term"));
+});

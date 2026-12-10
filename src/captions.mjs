@@ -489,12 +489,12 @@ export function validateCaptions(captions, { lang = "zh-TW", lines = null, terms
       }
       if (punctCut) continue;
       if (list) add("warning", "caption_list_split", i, `${where} cuts inside an item of the list "${text.slice(list[0], list[1])}"`);
-      if (!starts.has(pos)) {
-        const tok = tokens.find((t) => t.start < pos && t.end > pos);
-        add("error", "caption_mid_word", i, `${where} cuts inside the word "${tok ? tok.text : text.slice(pos - 1, pos + 1)}"`);
+      if (!starts.has(boundary)) {
+        const tok = tokens.find((t) => t.start < boundary && t.end > boundary);
+        add("error", "caption_mid_word", i, `${where} cuts inside the word "${tok ? tok.text : text.slice(boundary - 1, boundary + 1)}"`);
         continue;
       }
-      const ti = tokens.findIndex((t) => t.start === pos);
+      const ti = tokens.findIndex((t) => t.start === boundary);
       const { cost, reasons } = wordCutCost(tokens, ti, groupLang);
       if (reasons.some((r) => r.includes("binds to the previous"))) add("error", "caption_particle", i, `${where} ${reasons.join("; ")}`);
       else if (cost >= 9) add("warning", "caption_weak_break", i, `${where} ${reasons.join("; ")}`);
