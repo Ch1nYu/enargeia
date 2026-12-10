@@ -97,3 +97,17 @@ test("validateCaptions passes the segmenter's own output and catches particles a
   // Authored punctuation marks a clause cut: fine.
   assert.deepEqual(validateCaptions([{ text: "分數最高的是貓，" }, { text: "但光看這些分數，還讀不出各類的機率。" }]), []);
 });
+
+test("a year keeps its 年 across a space, and a verb keeps its counted object", () => {
+  const year = seg("這個方法出自 Hinton 等人 2015 年的論文，完整的算式在第二節。");
+  assert.ok(!year.some((c) => /2015$/.test(c)), year.join(" | "));
+  const verb = seg("老師看完圖，先替每一類打一個原始分數，叫做 logits。");
+  assert.ok(!verb.some((c) => /打$/.test(c)), verb.join(" | "));
+  const p = parseLineText("老師看完圖，先替每一類打一個原始分數，叫做 logits。");
+  const lines = new Map([["v", { spoken: p.spoken }]]);
+  const bad = validateCaptions([{ text: "老師看完圖，先替每一類打", line: "v" }, { text: "一個原始分數，叫做 logits。", line: "v" }], { lines });
+  assert.ok(bad.some((f) => f.code === "caption_weak_break" && /counted object/.test(f.message)), JSON.stringify(bad));
+  const p2 = parseLineText("出自 Hinton 等人 2015 年的論文。");
+  const bad2 = validateCaptions([{ text: "出自 Hinton 等人 2015", line: "y" }, { text: "年的論文。", line: "y" }], { lines: new Map([["y", { spoken: p2.spoken }]]) });
+  assert.ok(bad2.some((f) => f.code === "caption_mid_term"), JSON.stringify(bad2));
+});

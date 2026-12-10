@@ -263,6 +263,12 @@ export function distribution(a) {
   const dur = num(a, "dur", 0.9, where);
   const decimals = num(a, "decimals", 2, where);
   const max = num(a, "max", Math.max(...states.flat()), where);
+  // count="swap": value labels change in one step when a morph lands (no
+  // running counter); suffix: unit after each value ("%").
+  const count = a.count ?? "smooth";
+  if (!["smooth", "swap"].includes(count)) throw new Error(`${where}: count="${count}" must be smooth | swap`);
+  const swap = count === "swap";
+  const suffix = a.suffix ?? "";
   const slot = W / n;
   const barW = Math.round(Math.min(slot * 0.56, 160));
   const valueH = 44;
@@ -278,9 +284,11 @@ export function distribution(a) {
       `<span id="${esc(a.id)}-bar${i + 1}" class="en-bar ${esc(classes[i] ?? "accent")}" style="left:${x}px;top:${top}px;width:${barW}px;height:${H}px" data-in="grow" data-sy="${r3(h0 / H)}" data-at="${times[0]}" data-dur="${dur}"${track.length ? ` data-track=${json(track)}` : ""}></span>`,
     );
     const ytrack = states.slice(1).map((s, k) => ({ at: times[k + 1], dur, to: { y: h0 - px(s[i]) } }));
-    const keys = [{ at: times[0], dur, to: states[0][i] }, ...states.slice(1).map((s, k) => ({ at: times[k + 1], dur, to: s[i] }))];
+    const keys = swap
+      ? [{ at: times[0], dur: 0, to: states[0][i] }, ...states.slice(1).map((s, k) => ({ at: r3(times[k + 1] + dur), dur: 0, to: s[i] }))]
+      : [{ at: times[0], dur, to: states[0][i] }, ...states.slice(1).map((s, k) => ({ at: times[k + 1], dur, to: s[i] }))];
     bars.push(
-      `<span id="${esc(a.id)}-val${i + 1}" class="label en-bar-value" style="left:${Math.round(slot * i)}px;top:${top + H - h0 - valueH}px;width:${Math.round(slot)}px;height:${valueH}px" data-in="fade" data-at="${times[0]}" data-dur="${dur}"${ytrack.length ? ` data-track=${json(ytrack)}` : ""}><span class="en-num" data-num=${json({ from: 0, decimals, keys })}>${states[states.length - 1][i].toFixed(decimals)}</span></span>`,
+      `<span id="${esc(a.id)}-val${i + 1}" class="label en-bar-value" style="left:${Math.round(slot * i)}px;top:${top + H - h0 - valueH}px;width:${Math.round(slot)}px;height:${valueH}px" data-in="fade" data-at="${times[0]}" data-dur="${dur}"${ytrack.length ? ` data-track=${json(ytrack)}` : ""}><span class="en-num" data-num=${json({ from: swap ? states[0][i] : 0, decimals, keys })}>${states[states.length - 1][i].toFixed(decimals)}</span>${esc(suffix)}</span>`,
     );
     if (labels[i] != null) {
       bars.push(`<span class="label en-bar-label" style="left:${Math.round(slot * i)}px;top:${baseY + 12}px;width:${Math.round(slot)}px">${esc(labels[i])}</span>`);
@@ -307,7 +315,7 @@ export function distribution(a) {
       .map((v) => `<span class="en-tick" style="left:${dx + map(v)}px;top:${dy - 8}px"></span><span class="en-tick-label" style="left:${dx + map(v) - 50}px;top:${dy + 18}px">${esc(String(v))}</span>`)
       .join("");
     const ktrack = vals.slice(1).map((v, k) => ({ at: times[k + 1], dur, to: { x: map(v) - map(vals[0]) } }));
-    const nkeys = vals.map((v, k) => ({ at: times[k], dur: k === 0 ? 0 : dur, to: v }));
+    const nkeys = vals.map((v, k) => ({ at: k && swap ? r3(times[k] + dur) : times[k], dur: k === 0 || swap ? 0 : dur, to: v }));
     const name = renderTex(param.name ?? "T", { display: false });
     dial = `<span class="en-dial-track" style="left:${dx}px;top:${dy}px;width:${DW}px"></span>${ticks}<span id="${esc(a.id)}-knob" class="en-knob" style="left:${dx + map(vals[0]) - knob / 2}px;top:${dy - knob / 2 + 1}px;width:${knob}px;height:${knob}px" data-in="fade" data-at="${times[0]}" data-dur="${dur}"${ktrack.length ? ` data-track=${json(ktrack)}` : ""}></span><span class="label en-dial-value" style="left:${dx + DW + 40}px;top:${dy - 24}px"><span class="en-tex">${name}</span> = <span class="en-num" data-num=${json({ from: vals[0], decimals: pd, keys: nkeys })}>${Number(vals[vals.length - 1]).toFixed(pd)}</span></span>`;
     height = dy + 18 + 40;

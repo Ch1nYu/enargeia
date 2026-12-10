@@ -455,6 +455,8 @@ export function frameFindings(p, t, { settled, stepEnd = settled, composed = ste
 
   // WCAG 2.1 contrast (opacity blended over the actual ground).
   for (const x of p.texts) {
+    // Like the type floor: text under 10 % opacity is mid-fade, not read.
+    if (x.opacity < 0.1) continue;
     const fg = blend(x.color, x.bg, x.color[3] * x.opacity);
     const ratio = contrastRatio(fg, x.bg);
     const large = x.size >= 24 || (x.bold && x.size >= 18.66);

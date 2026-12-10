@@ -102,9 +102,11 @@ export function enumRegions(tokens) {
 
 const NUMERAL = "零〇一二兩三四五六七八九十百千萬億";
 const NUM_SPAN = new RegExp(
-  `百分之[${NUMERAL}點]+|[${NUMERAL}\\d.]+(?:點[${NUMERAL}]+)?(?:個|類|種|次|張|倍|分|秒|年|月|日|天|位|層|組|步|項|名|條|筆|塊|成|%|％)|[${NUMERAL}]{2,}`,
+  `百分之[${NUMERAL}點]+|[${NUMERAL}\\d.]+(?:點[${NUMERAL}]+)?\\s?(?:個|類|種|次|張|倍|分|秒|年|月|日|天|位|層|組|步|項|名|條|筆|塊|成|%|％)|[${NUMERAL}]{2,}`,
   "gu",
 );
+// A numeral with its measure word ("一個", "三類"): the object of the verb before it.
+const COUNTED = new RegExp(`^[${NUMERAL}]+(?:個|類|種|次|張|項|組|步|位|條|筆|塊)$`, "u");
 const LATIN_SPAN = /[A-Za-z0-9][A-Za-z0-9.'’_+\-/%^]*/g;
 const QUOTE_SPAN = /「[^」]*」|『[^』]*』|“[^”]*”|《[^》]*》/g;
 
@@ -182,7 +184,10 @@ export function wordCutCost(tokens, i) {
     cost += 12;
     reasons.push(`starts with "${after.text}", which binds to the previous word`);
   }
-  if (singleHan(before) && singleHan(after)) {
+  if (singleHan(before) && COUNTED.test(after.text)) {
+    cost += 8;
+    reasons.push(`"${before.text}|${after.text}" separates a verb from its counted object`);
+  } else if (singleHan(before) && singleHan(after)) {
     cost += 6;
     reasons.push(`"${before.text}|${after.text}" may be one word the segmenter split`);
   } else if (singleHan(before) || singleHan(after)) cost += 3;

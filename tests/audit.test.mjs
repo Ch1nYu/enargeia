@@ -179,3 +179,17 @@ test("CLI: audit writes checks/audit-report.md and exits 1 on errors, 0 when cle
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
   assert.match(ok.stdout, /audit paper: PASS \(0 error, 0 warning/);
 });
+
+test("contrast skips text under 10 % opacity (mid-fade), like the type floor", { timeout: 300_000 }, async () => {
+  const { built } = project(
+    "fading",
+    BASE,
+    // film.js owns the actor's own opacity, so the fade sits on an inner span.
+    `<div class="label" style="left: 700px; top: 200px;" data-in="none"><span style="opacity: 0.05">幾乎看不見</span></div>
+<div class="label" style="left: 700px; top: 400px;" data-in="none"><span style="opacity: 0.3">半透明</span></div>`,
+  );
+  const r = await auditFilm({ built, browser });
+  const contrast = r.findings.filter((f) => f.code === "contrast").map((f) => f.message);
+  assert.ok(!contrast.some((m) => m.includes("幾乎看不見")), contrast.join("\n"));
+  assert.ok(contrast.some((m) => m.includes("半透明") && m.includes("receded")), contrast.join("\n"));
+});

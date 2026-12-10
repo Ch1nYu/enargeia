@@ -75,6 +75,18 @@ test("distribution: bars grow to state 0 then morph; labels ride the bar tops", 
   assert.throws(() => distribution({ states: "[[1],[1]]", param: '{"values":[1]}' }), /one value per state/);
 });
 
+test("distribution: count=swap changes value labels in one step when a morph lands; suffix adds a unit", () => {
+  const html = distribution({ id: "x", width: "400", height: "200", max: "100", decimals: "0", count: "swap", suffix: "%", states: "[[80,20],[60,40]]", at: "[1,3]", dur: "0.5", param: '{"name":"T","values":[1,2],"min":0.5,"max":4,"scale":"log"}' });
+  const nums = [...html.matchAll(/data-num='([^']*)'/g)].map((m) => JSON.parse(m[1]));
+  const bars = nums.slice(0, 2);
+  assert.deepEqual(bars.map((n) => n.from), [80, 20], "labels start at the first state, no count-up from 0");
+  for (const n of nums) assert.ok(n.keys.every((k) => k.dur === 0), "every key is a jump");
+  assert.deepEqual(bars[0].keys.map((k) => k.at), [1, 3.5], "the second value appears when the morph ends");
+  assert.equal(nums[2].keys[1].at, 3.5, "the dial value swaps when the knob lands");
+  assert.match(html, /<\/span>%<\/span>/);
+  assert.throws(() => distribution({ states: "[[1]]", count: "up" }), /smooth \| swap/);
+});
+
 test("flow: nodes are text, edges attach side to side with a gap, in=emerge is opt-in", () => {
   const html = flow(
     { id: "f", width: "800", height: "300" },
