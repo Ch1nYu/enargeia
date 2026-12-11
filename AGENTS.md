@@ -1,6 +1,6 @@
 # Enargeia — Agent Guidelines
 
-Enargeia is the clean-slate successor and full overhaul of `C:\active\proj\explainer-lab`.
+Enargeia is the clean-slate successor and full overhaul of `explainer-lab`.
 
 ## Core Principles
 
@@ -21,11 +21,11 @@ Enargeia is planned for public **MIT** release (matching `philomatheia` and `lyk
 
 ## Legacy Reference (Read-Only)
 
-Do not modify files inside `C:\active\proj\explainer-lab`. Consult it as read-only reference for proven patterns:
-- `C:\active\proj\explainer-lab\EXPLAINER-STANDARD.md` — visual tokens, type scale, approved paper standard
-- `C:\active\proj\explainer-lab\PLAN.md` — midterm retro and G3 gate design
-- `C:\active\proj\explainer-lab\attention-compare\B-video\PLAN-steady.md` — identity continuity, origin transitions (`emerge`/`draw`/`morph`), and persistent HUD ideas
-- `C:\active\proj\explainer-lab\midterm-anim\pilot.html` — approved visual quality baseline
+Treat any local checkout of the legacy `explainer-lab` repository as read-only. These reference paths are relative to that checkout:
+- `EXPLAINER-STANDARD.md` — visual tokens, type scale, approved paper standard
+- `PLAN.md` — midterm retro and G3 gate design
+- `attention-compare/B-video/PLAN-steady.md` — identity continuity, origin transitions (`emerge`/`draw`/`morph`), and persistent HUD ideas
+- `midterm-anim/pilot.html` — approved visual quality baseline
 
 ## Platform Constraints
 

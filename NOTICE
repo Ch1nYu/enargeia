@@ -1,6 +1,6 @@
 enargeia
 Copyright (c) 2026 Ch1nYu
-Licensed under the MIT License (see package.json "license").
+Licensed under the MIT License (see LICENSE).
 
 This repository contains enargeia's own source code plus a small set of
 public-domain (CC0 1.0) sound effects in assets/sfx/ (see below). It does

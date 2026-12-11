@@ -78,7 +78,7 @@
 ## 5. 重現指令
 
 ```powershell
-cd C:\Users\Ch1nYu\orca\workspaces\enargeia\enargeia-phase0
+cd "<repo-root>"
 npm install
 # 這台機器的 ~/.cache ACL 會擋 Chrome sandbox：二選一（見 §3.1）
 $env:HYPERFRAMES_CACHE_DIR = "<沒有額外 ACL 的資料夾>"; npx hyperframes browser ensure
